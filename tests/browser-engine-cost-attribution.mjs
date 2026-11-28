@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
+import {parseCallerTicks,rankCallerTicks,callerPeakTicks,callerTickAttribution} from './helpers/engine-cost-attribution.mjs';
 
-const seed=20260911,ticks=10,rounds=3;
+const seed=20260911,ticks=parseCallerTicks(process.argv.slice(2)),rounds=3;
 const out='artifacts/browser-engine-cost-attribution';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 function once(body,anchor,replacement){
@@ -51,7 +52,8 @@ function patch(path,body,mode){
   throw new Error('Unexpected source '+path);
 }
 
-function install(mode){
+function install({mode,edgeCaptureTicks}){
+  const edgeCapture=new Set(edgeCaptureTicks);
   const rows=[],stack=[],scopes=[],calls={};
   let tick=null,measuring=false,seq=0;
   const timed=mode==='detailed';
@@ -77,7 +79,7 @@ function install(mode){
       if(!measuring)return fn();
       const entry={id:++seq,tick,kind,meta:clean(meta),parent:stack.at(-1)?.id??null,
         depth:stack.length,feasibility:0,passage:0,edges:0,settled:0};
-      if(kind==='search'&&timed)entry.edgeKeys=[];
+      if(kind==='search'&&timed&&edgeCapture.has(tick))entry.edgeKeys=[];
       const start=timed?performance.now():0;
       stack.push(entry);
       try{
@@ -90,7 +92,7 @@ function install(mode){
         stack.pop();scopes.push(entry);
       }
     },
-    edge(key){if(!measuring)return;const s=lastSearch();if(s){s.edges++;if(timed)s.edgeKeys.push(key);}},
+    edge(key){if(!measuring)return;const s=lastSearch();if(s){s.edges++;if(s.edgeKeys)s.edgeKeys.push(key);}},
     settle(){if(!measuring)return;const s=lastSearch();if(s)s.settled++;},
     query(name){
       if(!measuring)return;
@@ -105,13 +107,13 @@ function install(mode){
   globalThis.__callerProbe=probe;
 }
 
-async function run(browser,mode){
+async function run(browser,mode,edgeCaptureTicks){
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   const errors=[],intercepted=new Set();
   page.on('pageerror',e=>errors.push(String(e)));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   const paths=mode==='minimal'?['ui/core.js']:['ui/core.js','engine.js','runtime-hook-pipeline.js','spatial-traversal.js'];
-  await page.addInitScript(install,mode);
+  await page.addInitScript(install,{mode,edgeCaptureTicks});
   for(const path of paths)await page.route('**/src/'+path,async route=>{
     try{
       const response=await route.fetch();
@@ -161,24 +163,38 @@ async function run(browser,mode){
     if(mode!=='minimal'){
       assert.ok(data.scopes.some(r=>r.kind==='search'),'Lexical route search must be observed');
       assert.ok(data.scopes.some(r=>r.kind==='choose'),'Engine decision must be observed');
-      for(const [t,c] of Object.entries(data.calls))for(const k of ['feasibility','passage']){
-        const unscoped=c[k==='feasibility'?'unscopedFeasibility':'unscopedPassage'];
-        assert.equal(data.scopes.filter(x=>x.tick===Number(t)).reduce((s,x)=>s+x[k],0)+unscoped,c[k],'Exclusive query count conservation');
+      const sums=new Map();
+      for(const x of data.scopes){
+        assert.ok(Number.isInteger(x.tick)&&x.tick>=1&&x.tick<=ticks,'Scope tick in measured horizon');
+        const n=sums.get(x.tick)??{feasibility:0,passage:0};
+        n.feasibility+=x.feasibility;n.passage+=x.passage;sums.set(x.tick,n);
+        if(x.kind==='search'){
+          assert.equal(Array.isArray(x.edgeKeys),mode==='detailed'&&edgeCaptureTicks.includes(x.tick),'Explicit edge trace capture boundary');
+          if(x.edgeKeys)assert.equal(x.edgeKeys.length,x.edges,'Complete captured edge sequence');
+        }
+      }
+      for(let t=1;t<=ticks;t++)for(const k of ['feasibility','passage']){
+        const c=data.calls[t],unscoped=c?.[k==='feasibility'?'unscopedFeasibility':'unscopedPassage']??0;
+        assert.equal((sums.get(t)?.[k]??0)+unscoped,c?.[k]??0,'Exclusive query count conservation at tick '+t);
       }
     }
-    return {states,report:{mode,agents,...data,stateHashes:states.map(hash)}};
+    return {states,report:{mode,edgeCaptureTicks,agents,...data,stateHashes:states.map(hash),peaks:rankCallerTicks(data.rows,data.calls)}};
   }finally{await page.close();}
 }
 
 fs.mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({headless:true});
 const results=[];
-let reference=null,countReference=null;
+let reference=null,countReference=null,referencePeaks=null,countPeaks=null;
 try{
   const modes=['minimal','count','detailed'];
   for(let round=0;round<rounds;round++)for(let i=0;i<modes.length;i++){
     const mode=modes[(round+i)%modes.length];
-    const {states,report}=await run(browser,mode);
+    const edgeCaptureTicks=mode!=='detailed'?[]:ticks===10?Array.from({length:ticks},(_,i)=>i+1):callerPeakTicks(referencePeaks,countPeaks);
+    if(mode==='detailed')assert.ok(edgeCaptureTicks.length,'Detailed mode requires reference peaks');
+    const {states,report}=await run(browser,mode,edgeCaptureTicks);
+    if(mode==='minimal')referencePeaks??=report.peaks;
+    if(mode==='count')countPeaks??=report.peaks;
     reference??=states;
     assert.deepEqual(states,reference,'Full canonical state including RNG, events, actions and intents must match at every tick');
     if(mode!=='minimal'){
@@ -188,11 +204,14 @@ try{
     report.round=round+1;results.push(report);
     fs.writeFileSync(out+'/result.json',JSON.stringify({seed,ticks,rounds,browserVersion:browser.version(),nodeVersion:process.version,platform:process.platform,sha:process.env.GITHUB_SHA??null,results},null,2));
     console.log('C1_CASE '+JSON.stringify({mode,round:round+1,rows:report.rows,calls:report.calls,stateHashes:report.stateHashes}));
-    if(mode==='detailed')for(const t of [7,9]){
-      const rows=report.scopes.filter(x=>x.tick===t);
-      const byId=new Map(rows.map(x=>[x.id,x]));
-      const top=rows.filter(x=>['choose','stepAction','startAction','provider','interaction','slot','search'].includes(x.kind)).sort((a,b)=>b.inclusiveMs-a.inclusiveMs).slice(0,12).map(({edgeKeys,...x})=>({...x,parents:(()=>{const out=[];let p=byId.get(x.parent);while(p){out.push({kind:p.kind,meta:p.meta});p=byId.get(p.parent);}return out;})()}));
-      console.log('C1_TICK_ATTRIBUTION '+JSON.stringify({round:round+1,tick:t,agents:report.agents[t-1],top}));
+    console.log('C1_PEAK_RANKING '+JSON.stringify({mode,round:round+1,peaks:report.peaks,edgeCaptureTicks}));
+    if(mode==='detailed'){
+      const selected=ticks===10?[...new Set([7,9,...callerPeakTicks(referencePeaks,countPeaks,report.peaks)])].sort((a,b)=>a-b):
+        [...new Set([...edgeCaptureTicks,...callerPeakTicks(report.peaks)])].sort((a,b)=>a-b);
+      for(const t of selected){
+        const attribution=callerTickAttribution(report.scopes,t);
+        console.log('C1_TICK_ATTRIBUTION '+JSON.stringify({round:round+1,tick:t,agents:report.agents[t-1],edgeKeysCaptured:edgeCaptureTicks.includes(t),...attribution}));
+      }
     }
   }
   console.log('C1 PASS: all nine cases, per-tick full-state parity and count conservation');

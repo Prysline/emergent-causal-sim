@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {parseCallerTicks,rankCallerTicks,callerPeakTicks,callerTickAttribution} from './helpers/engine-cost-attribution.mjs';
 
 const workflowDir=new URL('../.github/workflows/',import.meta.url);
 const testDir=new URL('./',import.meta.url);
@@ -114,4 +115,32 @@ assert.ok(playbackJob.includes("    if: ${{ github.event_name == 'workflow_dispa
 assert.ok(callerJob.includes("    if: ${{ github.event_name == 'workflow_dispatch' && inputs.engine_caller_attribution }}"),'C1 must remain manual-only');
 assert.match(callerJob,/node tests\/browser-engine-cost-attribution\.mjs/,'C1 manual job must execute the diagnostic');
 assert.doesNotMatch(browserQaJob,/browser-engine-cost-attribution\.mjs/,'C1 must not be a routine matrix suite');
+// C3 remains a bounded opt-in diagnostic, independent of autoplay's 720-tick option.
+assert.match(browser,/^      caller_ticks:\n        description: [^\n]+\n        type: choice\n        required: true\n        default: '10'\n        options: \['10', '100'\]$/m);
+assert.ok(callerJob.includes("CALLER_TICKS: ${{ inputs.caller_ticks || '10' }}"));
+assert.ok(callerJob.includes('node tests/browser-engine-cost-attribution.mjs --ticks="$CALLER_TICKS"'));
+assert.doesNotMatch(browserQaJob,/CALLER_TICKS|caller_ticks/);
+assert.doesNotMatch(playbackJob,/CALLER_TICKS|caller_ticks/);
+assert.equal(parseCallerTicks([]),10);
+assert.equal(parseCallerTicks(['--ticks=10']),10);
+assert.equal(parseCallerTicks(['--ticks=100']),100);
+for(const args of [['--ticks=720'],['--ticks=0'],['--ticks=010'],['--ticks=100','--ticks=10'],['--unknown']])assert.throws(()=>parseCallerTicks(args),RangeError);
+const ranking=rankCallerTicks([{after:96,engineMs:5000},{after:86,engineMs:5000},{after:1,engineMs:1000},{after:2,engineMs:0}],{1:{feasibility:10,passage:0},86:{feasibility:20,passage:30},96:{feasibility:10,passage:40}},2);
+assert.deepEqual(ranking.engine.map(x=>x.tick),[86,96]);
+assert.deepEqual(ranking.feasibility.map(x=>x.tick),[86,1]);
+assert.deepEqual(ranking.passage.map(x=>x.tick),[96,86]);
+assert.deepEqual(callerPeakTicks(ranking),[1,86,96]);
+assert.deepEqual(rankCallerTicks([{after:1,engineMs:0}]),{engine:[],feasibility:[],passage:[]});
+const tree=[
+  {tick:86,id:3,parent:2,kind:'search',inclusiveMs:8,feasibility:7,passage:9,edgeKeys:['example']},
+  {tick:86,id:2,parent:1,kind:'choose',inclusiveMs:10,feasibility:2,passage:1},
+  {tick:86,id:1,parent:null,kind:'core',inclusiveMs:12,feasibility:1,passage:2},
+  {tick:96,id:4,parent:null,kind:'hook',inclusiveMs:99,feasibility:100,passage:100}
+];
+const attribution=callerTickAttribution(tree,86);
+assert.deepEqual(attribution.roots[0].subtreeQueries,{feasibility:10,passage:12});
+assert.equal(attribution.topByQueries[0].id,2);
+assert.deepEqual(attribution.topByQueries[0].subtreeQueries,{feasibility:9,passage:10});
+assert.deepEqual(attribution.top.find(x=>x.id===3).parents.map(x=>x.kind),['choose','core']);
+assert.equal('edgeKeys' in attribution.top.find(x=>x.id===3),false);
 console.log('Workflow architecture regression: ok');
