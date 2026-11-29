@@ -1,8 +1,13 @@
 # Emergent Causal Simulator
 
+## 11.84.0 — Workspace Clearing (C)
+
+Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
+
+
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.83.0-intentional-nearby-placement`。
+目前 runtime marker：`11.84.0-workspace-clearing`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. Other consumers remain unchanged.
 

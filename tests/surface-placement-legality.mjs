@@ -4,7 +4,7 @@ import {loadProductionBefore,loadScriptsInThisContext} from './helpers/productio
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=SimWorldAuthoring,L=SimSurfacePlacement,SP=SimSpatial,E=SimEngine,V=SimValidator;
-assert.equal(SP.NEARBY_PLACEMENT_VERSION,'nearby-placement-v5-intentional-approach');
+assert.equal(SP.NEARBY_PLACEMENT_VERSION,'nearby-placement-v6-workspace-exclusion');
 E.reset(20261126);
 const st=E.getState(),counter=st.furniture.counterA,node=SP.normalizeNode(st,counter.spatial.surfaces[0].cells[0],counter.spatial.surfaces[0].id);
 const item={id:'probe',placementFootprint:{width:.3,depth:.3}};
@@ -53,6 +53,8 @@ st.objects.blocker={...full.entities.objects.blocker,position:{...node}};
 assert.equal(SP.releaseHeldObjectOnSupport(st,a,counter.id),null);
 assert.equal(a.held,held.id);
 delete st.objects.blocker;
+assert.equal(SP.releaseHeldObjectOnSupport(st,a,counter.id,{excludedNodeKeys:[SP.nodeKey(st,node)]}),null,'cleared cell is excluded even at commit');
+assert.equal(a.held,held.id);
 const result=SP.releaseHeldObjectOnSupport(st,a,counter.id);
 assert.equal(result?.supportId,counter.id);
 assert.equal(a.held,null);

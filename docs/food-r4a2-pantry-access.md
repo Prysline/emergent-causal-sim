@@ -1,5 +1,10 @@
 # R4-A2 — Fixed storage to existing Cooking
 
+## 11.84.0 — Workspace Clearing (C)
+
+Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
+
+
 Current scope: one whole Ingredient, one existing Cook Action/Intent, one pinned pot and station, one specified supporting preparation Furniture. No authoring/schema or material transformation change.
 
 - Exposed-input Cooking retains its original provider path and visual gate. Only if no such plan exists, the provider can consider a reachable fixed Object-containment Furniture from actual local contact or visual evidence, with a known legal support and visible cookware. A remote plan does not include a hidden ingredient ID or depend on remote storage contents; it is an uncertain inspection attempt. At current local contact an empty or unsuitable source is not a usable plan.

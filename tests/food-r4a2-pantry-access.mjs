@@ -233,4 +233,28 @@ function remoteChoice(st,a){
   assert.ok(chain.has(acquired.id)&&chain.has(transfer.id),'actual acquisition and transfer ancestry');
   assert.equal(st.objects[child.id],undefined);valid(st);
 }
-console.log('R4-A2 real pantry pickup, targeted staging, Cooking and R3/R4-A1 provenance: ok');
+// C: fill the selected preparation support before extraction, then use the real provider and tick lifecycle.
+{
+  const {st,a}=reset();const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
+  const blocker=st.objects.cupA;
+  const node=SP.normalizeNode(st,support.spatial.surfaces[0].cells[0],support.spatial.surfaces[0].id);
+  const region=L.placementCellRegion(support,node);
+  // Use the actual portable cup with a fixture footprint occupying the entire cell.
+  assert.equal(support.spatial.surfaces[0].cells.length,1,'selected kitchen counter fixture');
+  blocker.position={...node};blocker.supportId=support.id;delete blocker.containedBy;
+  blocker.placementFootprint={width:region.width,depth:region.depth};
+  assert.equal(SP.supportPlacementCells(st,st.objects[ID],support.id).length,0);
+  assert.deepEqual(choiceFor(st,a),option,'remote actual capacity must not eliminate a compatible plan');
+  start(st,a,option);const intentId=a.activeIntent.id;
+  until(()=>events(st,'workspaceRelocate').length===1,'real workspace relocation');
+  assert.equal(st.objects[ID].containedBy,PANTRY,'clear with empty hands before extracting ingredient');
+  assert.equal(a.activeIntent.id,intentId);
+  assert.equal(a.held,null);
+  assert.ok(blocker.supportId!==support.id||!SP.nodeSame(st,blocker.position,node),'must not put blocker back in work cell');
+  until(()=>cooked(st).length===1,'Cooking after clearing');
+  const relocate=events(st,'workspaceRelocate')[0],pickup=events(st,'workspacePickup')[0],obstruction=events(st,'workspaceObstruction')[0];
+  const chain=ancestors(st,cooked(st)[0].id);
+  assert.ok(chain.has(relocate.id)&&chain.has(pickup.id)&&chain.has(obstruction.id));
+  assert.equal(events(st,'workspaceRelocate').length,1,'stop once enough space exists');valid(st);
+}
+console.log('R4-A2 real pantry pickup, targeted staging, Cooking and R3/R4-A1 provenance, workspace clearing: ok');

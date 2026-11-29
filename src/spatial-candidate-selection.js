@@ -5,7 +5,7 @@
   const L=window.SimSurfacePlacement;
   if(L?.VERSION!=='surface-placement-v1-cell-area')throw new Error('Nearby Placement requires canonical Surface Placement.');
   const VERSION='11.46.0-sleep-carry-integration';
-  const NEARBY_PLACEMENT_VERSION='nearby-placement-v5-intentional-approach';
+  const NEARBY_PLACEMENT_VERSION='nearby-placement-v6-workspace-exclusion';
   const SUPPORTED_OBJECTIVES=new Set(['traversalCost','pathDistance']);
 
   function agentFor(st,aOrId){return typeof aOrId==='string'?st.agents?.[aOrId]||null:aOrId||null;}
@@ -36,17 +36,17 @@
     return result?{...result.node}:null;
   }
 
-  function supportPlacementCells(st,object,supportId){
+  function supportPlacementCells(st,object,supportId,{intrinsicOnly=false,excludedNodeKeys=[]}={}){
     const entry=SP.supportSurfaceForFurniture(st,supportId);
     if(!entry||!object)return [];
     const nodes=[];
     for(const cell of entry.surface.cells||[]){
       const node=SP.normalizeNode(st,cell,entry.surface.id);
-      if(node&&L.surfacePlacementStatus(st.objects,entry.furniture,node,object).ok)nodes.push(node);
+      if(node&&!excludedNodeKeys.includes(SP.nodeKey(st,node))&&L.surfacePlacementStatus(intrinsicOnly?{}:st.objects,entry.furniture,node,object).ok)nodes.push(node);
     }
     return nodes;
   }
-  function nearbySupportPlacementResults(st,aOrId,{supportId=null}={}){
+  function nearbySupportPlacementResults(st,aOrId,{supportId=null,excludedNodeKeys=[],preferredSupportId=null}={}){
     const a=agentFor(st,aOrId),actorNode=a&&SP.nodeForAgent(st,a);if(!a||!actorNode)return [];
     const object=a.held&&st.objects?.[a.held];if(!object)return [];
     const results=[];
@@ -55,7 +55,7 @@
       const entry=SP.supportSurfaceForFurniture(st,furniture);if(!entry?.surface)continue;
       const contacts=SP.supportContactNodes(st,furniture.id,a);
       if(!contacts.some(node=>SP.nodeSame(st,node,actorNode)))continue;
-      for(const node of supportPlacementCells(st,object,furniture.id)){
+      for(const node of supportPlacementCells(st,object,furniture.id,{excludedNodeKeys})){
         const dx=Math.abs((actorNode.x??0)-(node.x??0)),dy=Math.abs((actorNode.y??0)-(node.y??0));
         results.push(Object.freeze({
           supportId:furniture.id,
@@ -66,14 +66,14 @@
         }));
       }
     }
-    results.sort((a,b)=>a.locality-b.locality||String(a.supportId).localeCompare(String(b.supportId))||String(a.surfaceId).localeCompare(String(b.surfaceId))||a.nodeKey.localeCompare(b.nodeKey));
+    results.sort((a,b)=>Number(b.supportId===preferredSupportId)-Number(a.supportId===preferredSupportId)||a.locality-b.locality||String(a.supportId).localeCompare(String(b.supportId))||String(a.surfaceId).localeCompare(String(b.surfaceId))||a.nodeKey.localeCompare(b.nodeKey));
     return results;
   }
 
   function bestNearbySupportPlacement(st,aOrId,options={}){return nearbySupportPlacementResults(st,aOrId,options)[0]||null;}
 
   // Caller supplies observed support IDs. Never read remote occupancy.
-  function intentionalSupportApproachResults(st,aOrId,supportIds,{maxTraversalCost}={}){
+  function intentionalSupportApproachResults(st,aOrId,supportIds,{maxTraversalCost,excludedNodeKeys=[]}={}){
     if(!Array.isArray(supportIds)||!Number.isFinite(maxTraversalCost)||maxTraversalCost<0)throw new RangeError('Intentional placement requires explicit candidates and a finite traversal budget.');
     const a=agentFor(st,aOrId),object=a?.held&&st.objects?.[a.held],here=a&&SP.nodeForAgent(st,a);
     if(!a||a.offMap||!object||!here)return [];
@@ -85,7 +85,7 @@
       if(contacts.some(node=>SP.nodeSame(st,node,here)))continue;
       if(!entry.surface.cells.some(cell=>{
         const node=SP.normalizeNode(st,cell,entry.surface.id);
-        return node&&L.surfacePlacementStatus({},f,node,object).ok;
+        return node&&!excludedNodeKeys.includes(SP.nodeKey(st,node))&&L.surfacePlacementStatus({},f,node,object).ok;
       }))continue;
       const result=bestCandidateNodeResult(st,a,contacts,{mode:window.SimLocomotion?'auto':'walk'});
       if(!result||result.objectiveCost>maxTraversalCost)continue;
@@ -101,12 +101,12 @@
     object.position={...placement.node};object.supportId=placement.supportId;delete object.containedBy;a.held=null;
     return Object.freeze({kind:'surface',objectId,supportId:placement.supportId,surfaceId:placement.surfaceId,node:Object.freeze({...placement.node})});
   }
-  function releaseHeldObjectOnSupport(st,aOrId,supportId){
+  function releaseHeldObjectOnSupport(st,aOrId,supportId,{excludedNodeKeys=[]}={}){
     const a=agentFor(st,aOrId);
     if(!a||a.offMap||!a.held||typeof supportId!=='string'||!supportId||st.furniture?.[supportId]?.supportsObjects!==true)return null;
     if(st.reservations?.['furniture:'+supportId]&&st.reservations['furniture:'+supportId]!==a.id)return null;
     if(st.reservations?.['object:'+a.held]&&st.reservations['object:'+a.held]!==a.id)return null;
-    return commitSupportPlacement(st,a,bestNearbySupportPlacement(st,a,{supportId}));
+    return commitSupportPlacement(st,a,bestNearbySupportPlacement(st,a,{supportId,excludedNodeKeys}));
   }
 
   function releaseHeldObjectNearby(st,aOrId){
