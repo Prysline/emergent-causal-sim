@@ -81,4 +81,25 @@ const ordinary=SP.releaseHeldObjectNearby(st,a);
 assert.equal(ordinary?.supportId,winner.supportId);
 assert.ok(SP.nodeSame(st,ordinary.node,winner.node));
 assert.equal(a.held,null);
+// C's new placement filter must still allow other cells of the same real
+// multi-cell support, and commit via the ordinary support mutation owner.
+{
+  E.reset(20261126);
+  const world=E.getState(),actor=world.agents.zhen,table=world.furniture.diningTable;
+  const item=world.objects.ingredientA1;
+  actor.position={...SP.supportContactNodes(world,table.id,actor).find(n=>n.surfaceId==='floor')};
+  actor.held=item.id;delete item.supportId;delete item.containedBy;
+  const cells=SP.supportPlacementCells(world,item,table.id);
+  assert.ok(cells.length>1,'real dining table has multiple fitting cells');
+  const excludedNodeKeys=[SP.nodeKey(world,cells[0])];
+  const candidates=SP.nearbySupportPlacementResults(world,actor,{preferredSupportId:table.id,excludedNodeKeys});
+  assert.equal(candidates[0]?.supportId,table.id,'same support has priority among legal local candidates');
+  assert.ok(candidates.filter(x=>x.supportId===table.id).every(x=>!excludedNodeKeys.includes(x.nodeKey)));
+  const placement=SP.releaseHeldObjectOnSupport(world,actor,table.id,{excludedNodeKeys});
+  assert.equal(placement?.supportId,table.id);
+  assert.ok(!excludedNodeKeys.includes(SP.nodeKey(world,placement.node)));
+  assert.equal(actor.held,null);assert.equal(item.supportId,table.id);
+  assert.ok(SP.nodeSame(world,SP.objectNode(world,item.id),placement.node));
+  assert.equal(V.validateState(world).issues.some(x=>x.code==='object_surface_placement_invalid'),false);
+}
 console.log('B1 Surface Placement geometry, authoring/editor, targeted and generic release: ok');

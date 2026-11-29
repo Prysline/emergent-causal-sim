@@ -310,4 +310,52 @@ for(const mode of ['fixed','reserved']){
   assert.equal(events(st,'workspacePickup').length,0);
   assert.equal(events(st,'workspaceRelocate').length,0);valid(st);
 }
+// Actual C emergency preemption after a realized relocation, while the second blocker is held.
+{
+  const {st,a}=reset();st.objects[ID].placementFootprint={width:.6,depth:.6};
+  const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
+  const node=SP.normalizeNode(st,support.spatial.surfaces[0].cells[0],support.spatial.surfaces[0].id),region=L.placementCellRegion(support,node);
+  for(const id of ['cupA','cupB'])Object.assign(st.objects[id],{position:{...node},supportId:support.id,placementFootprint:{width:region.width,depth:region.depth/2}});
+  start(st,a,option);
+  until(()=>events(st,'workspaceRelocate').length===1&&a.action?.workspace?.pickupEventId&&a.held===a.action.workspace.blockerId,'second blocker held after first actual relocation');
+  const oldAction=a.action,first=events(st,'workspaceRelocate')[0],firstId=first.data.objectId,secondId=a.held;
+  const firstNode=SP.objectNode(st,firstId),expected=SP.bestNearbySupportPlacement(st,a);
+  const expectedNode=expected?.node||SP.normalizeNode(st,a.position,'floor');
+  a.needs.thirst=99;E.tick();
+  assert.ok(events(st,'intentPreempt').some(e=>e.data.priorActionKind==='cookMeal'&&e.data.emergencyNeed==='thirst'),'real emergency hook interrupts C');
+  assert.notEqual(a.action,oldAction);
+  assert.equal(a.held,null,'emergency releases the held blocker immediately');
+  assert.ok(SP.nodeSame(st,SP.objectNode(st,secondId),expectedNode),'interruption uses ordinary release, not intentional movement');
+  assert.ok(SP.nodeSame(st,SP.objectNode(st,firstId),firstNode),'no rollback of first relocation');
+  assert.equal(events(st,'workspaceRelocate').length,1,'cleanup is not an intentional relocation');
+  assert.equal(events(st,'takeContainerCargo').length,0);
+  assert.equal(st.objects[ID].containedBy,PANTRY);
+  assert.notEqual(st.reservations['object:'+secondId],a.id);
+  assert.notEqual(st.reservations['object:'+ID],a.id);
+  assert.notEqual(st.reservations['furniture:'+support.id],a.id);valid(st);
+}
+// Route loss after actual inspection, before workspace contact: fail closed with
+// bounded wait, no remote obstruction event or food extraction.
+{
+  const {st,a}=reset();const option=localChoice(st,a);
+  start(st,a,option);
+  until(()=>a.action?.phase==='prepareWorkspace','actual inspected ingredient and remote workspace');
+  const contacts=SP.supportContactNodes(st,option.sourceId,a);
+  assert.ok(contacts.length&&!contacts.some(n=>SP.nodeSame(st,n,SP.nodeForAgent(st,a))),'remote prep witness');
+  const keys=new Set(contacts.map(n=>SP.nodeKey(st,n))),original=SP.planRoute;
+  let rejected=0;
+  SP.planRoute=(state,agent,goal,options)=>{
+    if(state===st&&(agent===a||agent===a.id)&&keys.has(SP.nodeKey(state,goal))){
+      rejected++;return {traversalCost:Infinity,pathDistance:Infinity,path:[],steps:[]};
+    }
+    return original(state,agent,goal,options);
+  };
+  try{until(()=>!a.action,'unreachable workspace abort',16);}finally{SP.planRoute=original;}
+  assert.ok(rejected>0,'real route loss exercised');
+  assert.equal(events(st,'workspaceObstruction').length,0);
+  assert.equal(events(st,'workspacePickup').length,0);
+  assert.equal(events(st,'takeContainerCargo').length,0);
+  assert.equal(st.objects[ID].containedBy,PANTRY);
+  assert.equal(a.held,null);assert.notEqual(st.reservations['object:'+ID],a.id);valid(st);
+}
 console.log('R4-A2 real pantry pickup, targeted staging, Cooking and R3/R4-A1 provenance, workspace clearing: ok');
