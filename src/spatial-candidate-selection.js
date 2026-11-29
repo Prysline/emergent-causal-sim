@@ -42,7 +42,7 @@
     const nodes=[];
     for(const cell of entry.surface.cells||[]){
       const node=SP.normalizeNode(st,cell,entry.surface.id);
-      if(node&&!excludedNodeKeys.includes(SP.nodeKey(st,node))&&L.surfacePlacementStatus(intrinsicOnly?{}:st.objects,entry.furniture,node,object).ok)nodes.push(node);
+      if(node&&(!excludedNodeKeys.length||!excludedNodeKeys.includes(SP.nodeKey(st,node)))&&L.surfacePlacementStatus(intrinsicOnly?{}:st.objects,entry.furniture,node,object).ok)nodes.push(node);
     }
     return nodes;
   }
@@ -85,7 +85,7 @@
       if(contacts.some(node=>SP.nodeSame(st,node,here)))continue;
       if(!entry.surface.cells.some(cell=>{
         const node=SP.normalizeNode(st,cell,entry.surface.id);
-        return node&&!excludedNodeKeys.includes(SP.nodeKey(st,node))&&L.surfacePlacementStatus({},f,node,object).ok;
+        return node&&(!excludedNodeKeys.length||!excludedNodeKeys.includes(SP.nodeKey(st,node)))&&L.surfacePlacementStatus({},f,node,object).ok;
       }))continue;
       const result=bestCandidateNodeResult(st,a,contacts,{mode:window.SimLocomotion?'auto':'walk'});
       if(!result||result.objectiveCost>maxTraversalCost)continue;

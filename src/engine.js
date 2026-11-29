@@ -1201,17 +1201,31 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     p.wait=0;p.spatialGoal={...goal};
     moveToward(a,goal,reason);return false;
   }
-  function workspaceBlockerAvailable(a,p,object,cellKey){
-    if(!object||object.id===p.ingredientId||object.id===p.potId||object.supportId!==p.sourceId||object.containedBy||
-      SP.nodeKey(state,SP.objectNode(state,object.id))!==cellKey||holderOf(object.id)||!O.canHoldObject(state,a,object))return false;
+  function workspaceObjectInUse(a,object){
+    // Protect actual ongoing contact use not covered by object reservations.
+    // This is an execution safety guard, not observation of another private plan.
+    return Object.values(state.agents).some(other=>{
+      if(other.id===a.id||other.offMap)return false;
+      const action=other.action;
+      if(action?.kind==='read'&&action.phase==='reading'&&action.targetObject===object.id)
+        return SP.isAtInteraction(state,other,{kind:'object',id:object.id},'read');
+      if(['drinkWater','drinkAlcohol'].includes(action?.kind)&&action.phase==='drink'&&action.targetObject===object.id)
+        return SP.isAtInteraction(state,other,{kind:'object',id:object.id},'drinkFrom');
+      if(action?.kind==='eat'&&['eatingMeal','serveMeal'].includes(action.phase)){
+        const meal=state.objects[action.foodSource];
+        if(meal&&(meal.id===object.id||meal.containedBy===object.id))
+          return SP.isAtInteraction(state,other,{kind:'object',id:meal.id},action.phase==='serveMeal'?'serve':'eatFrom');
+      }
+      return false;
+    });
+  }
+  function workspaceBlockerAvailable(a,w,object,cellKey){
+    if(!object||w.protectedIds.includes(object.id)||object.supportId!==w.supportId||object.containedBy||
+      holderOf(object.id)||!O.canHoldObject(state,a,object))return false;
+    const node=SP.objectNode(state,object.id);
+    if(!node||SP.nodeKey(state,node)!==cellKey)return false;
     const owner=reservationOwner('object:'+object.id);
-    if(owner&&owner.id!==a.id)return false;
-    // Reading v1 has no object reservation; protect actual ongoing read contact,
-    // not another agent's private target preference or future plan.
-    if(Object.values(state.agents).some(other=>other.id!==a.id&&!other.offMap&&other.action?.kind==='read'&&
-      other.action.phase==='reading'&&other.action.targetObject===object.id&&
-      SP.isAtInteraction(state,other,{kind:'object',id:object.id},'read')))return false;
-    return true;
+    return (!owner||owner.id===a.id)&&!workspaceObjectInUse(a,object);
   }
   function workspaceObjectObserved(a,object){
     const target={kind:'object',id:object.id},P=window.SimPerception;
@@ -1220,7 +1234,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     return SP.isAtInteraction(state,a,target,'pickup')||
       (!P?.lacksVisualPoseEnvelopeForSupportedLocomotion?.(a)&&P?.classifyObjectPointVisualAvailability?.(state,a,object)?.visualAvailable===true);
   }
-  function workspaceCellPlan(a,p,w,prep){
+  function workspaceCellPlan(a,w,prep){
     const L=window.SimSurfacePlacement;
     const nodes=SP.supportPlacementCells(state,w.requirement,prep.id,{intrinsicOnly:true});
     for(const node of nodes){
@@ -1229,7 +1243,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       const status=L.surfacePlacementStatus(state.objects,prep,node,w.requirement);
       if(status.reason!=='surface-area-exceeded')continue;
       const candidates=Object.values(state.objects).filter(o=>!w.attemptedIds.includes(o.id)&&
-        (!w.candidateIds||w.candidateIds.includes(o.id))&&workspaceBlockerAvailable(a,p,o,key)&&workspaceObjectObserved(a,o))
+        (!w.candidateIds||w.candidateIds.includes(o.id))&&workspaceBlockerAvailable(a,w,o,key)&&workspaceObjectObserved(a,o))
         .sort((x,y)=>x.id.localeCompare(y.id));
       // Pure, query-local projection: use B1 to establish whether observed movable
       // blockers could make the cell legal. Never mutate World to test a plan.
@@ -1240,16 +1254,17 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     return null;
   }
-  function stepWorkspacePreparation(a,p,prep){
-    const w=p.workspace;
-    if(!w||state.tick-w.started>=WORKSPACE_PREPARATION_MAX_TICKS){
+  function stepWorkspacePreparation(a,p){
+    const w=p.workspace,prep=state.furniture[w?.supportId];
+    if(!w||!prep||state.tick-w.started>=WORKSPACE_PREPARATION_MAX_TICKS){
       abortAction(a,'清理工作面未能在有限嘗試內完成',{causeIds:[w?.lastEventId].filter(Boolean)});return;
     }
     if(w.pickupEventId){
       if(a.held!==w.blockerId){abortAction(a,'清理期間持物已改變',{dropHeld:false,causeIds:[w.pickupEventId]});return;}
+      if(state.reservations['object:'+w.blockerId]!==a.id){abortAction(a,'清理物件預約已失效',{causeIds:[w.pickupEventId]});return;}
       const placement=stepIntentionalNearbyPlacement(a,p,{excludedNodeKeys:[w.cellKey],preferredSupportId:prep.id});
       if(!placement)return;
-      w.lastEventId=addEvent(a.name+'移開了妨礙備料的'+endpointName(w.blockerId)+'。','normal',[w.pickupEventId],{
+      w.lastEventId=addEvent(a.name+'移開了妨礙工作面的'+endpointName(w.blockerId)+'。','normal',[w.pickupEventId],{
         actor:a.id,action:'workspaceRelocate',activity:p.kind,objectId:w.blockerId,workspaceSupportId:prep.id,
         supportId:placement.supportId,position:positionRef(placement.node),
         entities:['object:'+w.blockerId,'furniture:'+prep.id]});
@@ -1259,30 +1274,34 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       return;
     }
     if(a.held){abortAction(a,'清理工作面前必須有空手',{dropHeld:false});return;}
+    // Recheck the requested space before any additional pickup, including when
+    // another actor has already cleared it between selection and execution.
+    if(atWorkspaceSupport(a,prep.id)&&SP.supportPlacementCells(state,w.requirement,prep.id).length){
+      if(w.blockerId)releaseReservation('object:'+w.blockerId,a);
+      return true;
+    }
     if(w.blockerId){
       const object=state.objects[w.blockerId];
-      if(!workspaceBlockerAvailable(a,p,object,w.cellKey)){
+      if(state.reservations['object:'+w.blockerId]!==a.id||!workspaceBlockerAvailable(a,w,object,w.cellKey)){
         releaseReservation('object:'+w.blockerId,a);w.blockerId=null;return;
       }
       if(!moveToInteraction(a,{kind:'object',id:object.id},'前往拿起工作面阻礙物','pickup'))return;
-      if(!workspaceBlockerAvailable(a,p,object,w.cellKey)||!holdObject(a,object.id)){
+      if(!workspaceBlockerAvailable(a,w,object,w.cellKey)||!holdObject(a,object.id)){
         releaseReservation('object:'+object.id,a);w.blockerId=null;return;
       }
-      w.pickupEventId=addEvent(a.name+'拿起妨礙備料的'+endpointName(object.id)+'。','normal',[w.lastEventId].filter(Boolean),{
+      w.pickupEventId=addEvent(a.name+'拿起妨礙工作面的'+endpointName(object.id)+'。','normal',[w.lastEventId].filter(Boolean),{
         actor:a.id,action:'workspacePickup',activity:p.kind,objectId:object.id,workspaceSupportId:prep.id,
         entities:['object:'+object.id,'furniture:'+prep.id]});
       return;
     }
     if(!approachWorkspaceSupport(a,p,prep.id,'前往確認備料工作面'))return;
-    if(SP.supportPlacementCells(state,w.requirement,prep.id).length){
-      p.workspaceEventId=w.lastEventId;delete p.workspace;p.phase='returnForIngredient';return;
-    }
-    const plan=workspaceCellPlan(a,p,w,prep);
+    if(SP.supportPlacementCells(state,w.requirement,prep.id).length)return true;
+    const plan=workspaceCellPlan(a,w,prep);
     if(!plan){abortAction(a,'指定工作面沒有可安全移開且足夠的阻礙物',{dropHeld:false,causeIds:[w.lastEventId].filter(Boolean)});return;}
     if(!w.cellKey){
       w.cellKey=plan.cellKey;w.candidateIds=plan.candidateIds;
-      w.lastEventId=addEvent(a.name+'確認備料工作面需要清出空間。','normal',[],{
-        actor:a.id,action:'workspaceObstruction',activity:p.kind,objectId:p.ingredientId,workspaceSupportId:prep.id,
+      w.lastEventId=addEvent(a.name+'確認工作面需要清出空間。','normal',[],{
+        actor:a.id,action:'workspaceObstruction',activity:p.kind,workspaceSupportId:prep.id,
         entities:['furniture:'+prep.id]});
     }
     const id=plan.candidateIds[0];w.attemptedIds.push(id);
@@ -1300,7 +1319,8 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(p.phase==='prepareWorkspace'){
       if(keys.some(key=>state.reservations[key]!==a.id)||state.reservations['object:'+p.ingredientId]!==a.id){abortAction(a,'備料預約已失效');return;}
-      stepWorkspacePreparation(a,p,prep);return;
+      if(stepWorkspacePreparation(a,p)===true){p.workspaceEventId=p.workspace.lastEventId;delete p.workspace;p.phase='returnForIngredient';}
+      return;
     }
     if(p.phase==='toStorage'||p.phase==='returnForIngredient'){
       if(a.held){abortAction(a,'取料前必須有空手',{dropHeld:false});return;}
@@ -1312,7 +1332,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(p.phase==='toStorage'&&(!atWorkspaceSupport(a,prep.id)||!SP.supportPlacementCells(state,ingredient,prep.id).length)){
         if(!reserve('object:'+ingredient.id,a)){abortAction(a,'無法預約已檢視的食材',{dropHeld:false});return;}
         p.ingredientId=ingredient.id;
-        p.workspace={started:state.tick,requirement:{id:ingredient.id,placementFootprint:{...ingredient.placementFootprint}},attemptedIds:[],cellKey:null,candidateIds:null,blockerId:null,pickupEventId:null,lastEventId:null};
+        p.workspace={started:state.tick,supportId:prep.id,protectedIds:[ingredient.id,p.potId],requirement:{id:ingredient.id,placementFootprint:{...ingredient.placementFootprint}},attemptedIds:[],cellKey:null,candidateIds:null,blockerId:null,pickupEventId:null,lastEventId:null};
         p.phase='prepareWorkspace';return;
       }
       if(!SP.isAtInteraction(state,a,{kind:'object',id:ingredient.id},'pickup')||

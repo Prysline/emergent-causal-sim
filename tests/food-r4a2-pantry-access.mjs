@@ -257,4 +257,57 @@ function remoteChoice(st,a){
   assert.ok(chain.has(relocate.id)&&chain.has(pickup.id)&&chain.has(obstruction.id));
   assert.equal(events(st,'workspaceRelocate').length,1,'stop once enough space exists');valid(st);
 }
+// A full work cell with a non-portable or reserved occupant cannot be cleared.
+for(const mode of ['fixed','reserved']){
+  const {st,a}=reset();const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
+  const node=SP.normalizeNode(st,support.spatial.surfaces[0].cells[0],support.spatial.surfaces[0].id),region=L.placementCellRegion(support,node);
+  assert.equal(support.spatial.surfaces[0].cells.length,1);
+  const blocker=mode==='fixed'?{id:'fixed-workspace-blocker',name:'fixed blocker',portable:false}:st.objects.cupA;
+  Object.assign(blocker,{position:{...node},supportId:support.id,placementFootprint:{width:region.width,depth:region.depth}});
+  st.objects[blocker.id]=blocker;
+  if(mode==='reserved')st.reservations['object:'+blocker.id]='zhou';
+  start(st,a,option);
+  until(()=>!a.action,'unavailable blocker abort');
+  assert.equal(events(st,'workspacePickup').length,0);
+  assert.equal(events(st,'takeContainerCargo').length,0);
+  assert.equal(blocker.supportId,support.id);
+  assert.equal(st.objects[ID].containedBy,PANTRY);
+  assert.equal(a.held,null);
+  if(mode==='reserved'){assert.equal(st.reservations['object:'+blocker.id],'zhou');delete st.reservations['object:'+blocker.id];}
+  valid(st);
+}
+// Multiple blockers must be moved one by one, not as a bulk position rewrite.
+{
+  const {st,a}=reset();st.objects[ID].placementFootprint={width:.6,depth:.6};
+  const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
+  const node=SP.normalizeNode(st,support.spatial.surfaces[0].cells[0],support.spatial.surfaces[0].id),region=L.placementCellRegion(support,node);
+  assert.equal(support.spatial.surfaces[0].cells.length,1);
+  for(const id of ['cupA','cupB'])Object.assign(st.objects[id],{position:{...node},supportId:support.id,placementFootprint:{width:region.width,depth:region.depth/2}});
+  assert.equal(SP.supportPlacementCells(st,st.objects[ID],support.id).length,0);
+  start(st,a,option);
+  until(()=>events(st,'workspaceRelocate').length===1,'first actual relocation');
+  assert.equal(SP.supportPlacementCells(st,st.objects[ID],support.id).length,0,'one move is insufficient');
+  assert.equal(st.objects[ID].containedBy,PANTRY);
+  until(()=>events(st,'workspaceRelocate').length===2,'second actual relocation');
+  assert.ok(SP.supportPlacementCells(st,st.objects[ID],support.id).length);
+  assert.equal(st.objects[ID].containedBy,PANTRY);
+  assert.equal(new Set(events(st,'workspaceRelocate').map(e=>e.data.objectId)).size,2);
+  until(()=>cooked(st).length===1,'Cooking after two relocations');valid(st);
+}
+// If another world action frees the cell after selection but before pickup,
+// the current Action must not move an unnecessary additional Object.
+{
+  const {st,a}=reset();const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
+  const node=SP.normalizeNode(st,support.spatial.surfaces[0].cells[0],support.spatial.surfaces[0].id),region=L.placementCellRegion(support,node),blocker=st.objects.cupA;
+  const initialPosition={...blocker.position},initialSupport=blocker.supportId,initialFootprint={...blocker.placementFootprint};
+  Object.assign(blocker,{position:{...node},supportId:support.id,placementFootprint:{width:region.width,depth:region.depth}});
+  start(st,a,option);
+  until(()=>a.action?.workspace?.blockerId===blocker.id,'blocker selection before pickup');
+  // Fixture simulates a concurrent legal relocation, not the consumer implementation.
+  blocker.position=initialPosition;blocker.placementFootprint=initialFootprint;
+  if(initialSupport)blocker.supportId=initialSupport;else delete blocker.supportId;
+  until(()=>cooked(st).length===1,'space freed before pickup');
+  assert.equal(events(st,'workspacePickup').length,0);
+  assert.equal(events(st,'workspaceRelocate').length,0);valid(st);
+}
 console.log('R4-A2 real pantry pickup, targeted staging, Cooking and R3/R4-A1 provenance, workspace clearing: ok');
