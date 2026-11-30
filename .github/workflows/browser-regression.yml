@@ -22,12 +22,18 @@ on:
         required: false
         default: false
       engine_caller_attribution:
-        description: 'Run optional Engine caller attribution (C1; 10 ticks x 9 cases)'
+        description: 'Run optional Engine caller attribution (C1/C3; 9 cases)'
         type: boolean
         required: false
         default: false
+      caller_ticks:
+        description: 'Engine caller attribution ticks per case (C1/C3 only)'
+        type: choice
+        required: true
+        default: '10'
+        options: ['10', '100']
       ticks:
-        description: 'Number of complete ticks per measured case'
+        description: 'Autoplay benchmark complete ticks per case'
         type: choice
         required: true
         default: '10'
@@ -207,7 +213,9 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    env:
+      CALLER_TICKS: ${{ inputs.caller_ticks || '10' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -222,7 +230,7 @@ jobs:
       - run: |
           set -o pipefail
           mkdir -p artifacts/browser-engine-cost-attribution
-          node tests/browser-engine-cost-attribution.mjs 2>&1 | tee artifacts/browser-engine-cost-attribution/ci.log
+          node tests/browser-engine-cost-attribution.mjs --ticks="$CALLER_TICKS" 2>&1 | tee artifacts/browser-engine-cost-attribution/ci.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
