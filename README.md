@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.85.0 — R4-A1 two-hand cargo intentional placement
+
+R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now reuses B2 intentional nearby placement: local legal support first, observed short-range approach (4 traversal cost / 12 ticks), actual contact and B1 fit/capacity revalidation, canonical Floor fallback. Release is recorded only after commit; existing placed-source pickup / contain, single-hand path and interruption cleanup are unchanged. No new optimizer, Intent, geometry or storage authority; Nearby Placement v6 and other subsystem generations unchanged.
+
 ## 11.84.0 — Workspace Clearing (C)
 
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
@@ -7,9 +11,9 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.84.0-workspace-clearing`。
+目前 runtime marker：`11.85.0-cargo-intentional-placement`。
 
-B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. Other consumers remain unchanged.
+B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
 B1 uses explicit `placementFootprint:{width,depth}` in meters, independent of carry geometry and container volume. Canonical `SimSurfacePlacement` derives each cell's actual support rectangle from resolved `supportRegion` and checks individual dimensions plus total direct supported Object area. Multiple objects per cell are allowed; contained children never add independent occupancy. No exact packing, rotation, stacking, cross-cell placement, stored occupancy or persistent subcell coordinates; this approximation can both reject physically possible placements and accept overlapping arrangements. Existing immediate generic release keeps floor fallback; specified placement rejects without redirecting. R4-A2 uses the same cell legality owner; C separates intrinsic fit at inspection from actual capacity at support contact. World Authoring v31 and runtime validation reject missing/invalid footprints and over-budget supported state; Editor uses existing atomic candidate validation. No B2/C or new Food activity.
 
@@ -19,7 +23,7 @@ R4-A2 固定收納取料：既有 `cookMeal` 可在當下可觀察／接觸的�
 
 Floor pickup posture recovery：Human 在真實 Floor 拿起普通 Object 且採 kneeling／prone 時，既有 Engine Action 會於下一 tick 以當下攜物／站立幾何確認合法性，合法才支付一次 Locomotion mode transition 恢復 standing 並繼續原 Action；低矮空間不強迫站立，Supported／Contained pickup 與普通 crawl 抵達不受影響。此變更不加入新的移動姿勢、物品位置真相或跨 Agent 觀測權威。詳見 `docs/interaction-geometry.md`。
 
-R4-A1 Generic Physical Ingredient Logistics：正式 B 世界保留 `basketA` 兩手大籃（24 L、0.8 kg），另有 `basketSmallA` 單手小籃（18 L、0.6 kg）；`carryGeometry`、容器 capacity 和籃體 `physicalVolumeCubicMeters` 各自保持單一來源。既有 R3 `externalSupply` 可指定任一合法普通 Object carrier。新明確規劃的 `transferContainedObjects` Engine Action，只有在自身持籃且剩一手、已合法接觸檢視來源／目的地、容量和預約重驗通過時，才逐件原子改寫同一 `containedBy` 並產生 canonical World Event；雙手持籃必須先依 canonical placement 放下，才以既有取物／搬運／contain lifecycle 入櫃。遠距 World facts 不構成 Agent knowledge。此 Slice 不含自主補貨決策、固定櫃取料至指定料理檯面及 Cooking 整合（R4-A2）、R4-B/C、R5 或 R6。詳見 `docs/food-r4a1-generic-logistics.md`。
+R4-A1 Generic Physical Ingredient Logistics：正式 B 世界保留 `basketA` 兩手大籃（24 L、0.8 kg），另有 `basketSmallA` 單手小籃（18 L、0.6 kg）；`carryGeometry`、容器 capacity 和籃體 `physicalVolumeCubicMeters` 各自保持單一來源。既有 R3 `externalSupply` 可指定任一合法普通 Object carrier。新明確規劃的 `transferContainedObjects` Engine Action，只有在自身持籃且剩一手、已合法接觸檢視來源／目的地、容量和預約重驗通過時，才逐件原子改寫同一 `containedBy` 並產生 canonical World Event；雙手持籃必須先依共用 B2 主動放置（近處合法支撐優先、必要時有限接近、最後地面 fallback）放下，才以既有取物／搬運／contain lifecycle 入櫃。遠距 World facts 不構成 Agent knowledge。此 Slice 不含自主補貨決策、固定櫃取料至指定料理檯面及 Cooking 整合（R4-A2）、R4-B/C、R5 或 R6。詳見 `docs/food-r4a1-generic-logistics.md`。
 
 Physical Meal seating correction：Human 直接吃實體 Meal 或放下真正餐盤後，優先使用合法可達且具有當下 `eatFrom` 接觸的 Furniture Slot；經重驗才坐下並產生 `sitForMeal`。座位不可用時仍可在合法接觸位置站著吃，沒有第二套 Chair reach、Meal inventory 或舊 Resource Food 擴張。
 
