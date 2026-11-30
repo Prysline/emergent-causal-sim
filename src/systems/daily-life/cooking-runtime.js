@@ -63,7 +63,9 @@
     if(!available(st,a,'object:'+ingredient.id))return false;
     const prep=st.furniture?.[sourceId],entry=SP.supportSurfaceForFurniture(st,prep);
     if(prep?.supportsObjects!==true||prep.cookingStation===true||!entry?.surface)return false;
-    const position=SP.supportPlacementCells(st,ingredient,sourceId)[0];
+    // Intrinsic fit only: the preparation surface may be remote or occupied.
+    // Execution inspects the actual capacity at real support contact before extraction.
+    const position=SP.supportPlacementCells(st,ingredient,sourceId,{intrinsicOnly:true})[0];
     if(!position)return false;
     const exposed={...ingredient,position,supportId:sourceId};delete exposed.containedBy;
     const projected={...st,objects:{...st.objects,[ingredient.id]:exposed}};
@@ -133,8 +135,9 @@
   E.pantryCookingDecisionOption=pantryDecisionOptionFor;
   E.validatePantryCookingChoice=validatePantryCookingChoice;
   E.stagingIngredientEligible=stagingIngredientEligible;
-  E.registerActionLabelResolver('food.cooking',(st,a)=>a.action?.kind==='cookMeal'?'料理・'+(a.action.phase==='cooking'?'持續加熱中':a.action.phase==='toPot'?'將食材放入鍋具':a.action.phase==='toStorage'?'前往收納處檢視食材':a.action.phase==='stageIngredient'?'搬運食材至指定檯面':'準備料理'):null,490);
+  E.registerActionLabelResolver('food.cooking',(st,a)=>a.action?.kind==='cookMeal'?'料理・'+(a.action.phase==='cooking'?'持續加熱中':a.action.phase==='toPot'?'將食材放入鍋具':a.action.phase==='toStorage'?'前往收納處檢視食材':a.action.phase==='stageIngredient'?'搬運食材至指定檯面':a.action.phase==='prepareWorkspace'?'確認／清理備料檯面':a.action.phase==='returnForIngredient'?'返回收納處拿取食材':'準備料理'):null,490);
   E.EMERGENCY_PREEMPTIBLE?.add('cookMeal');
   E.COOKING_VERSION=C.VERSION;
+  E.COOKING_PREPARATION_VERSION='cooking-preparation-v1-workspace-clearing';
   E.cookingDecisionOption=decisionOptionFor;
 })();
