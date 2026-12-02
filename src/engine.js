@@ -1079,7 +1079,9 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(p.phase==='placeSource'){
       if(a.held!==source.id){abortAction(a,'放下前已失去來源容器',{dropHeld:false});return;}
-      const placement=releaseHeld(a);
+      const placement=stepIntentionalNearbyPlacement(a,p);
+      if(!placement)return;
+      if(p.intentionalPlacement){delete p.intentionalPlacement;delete p.spatialGoal;delete p.locomotionStep;delete p.locomotionCredit;clearLocomotionState(a);}
       p.releaseEventId=addEvent(a.name+'放下'+source.name+'以騰出雙手卸貨。','normal',[],{
         actor:a.id,action:'releaseCargoCarrier',objectId:source.id,sourceId:source.id,position:positionRef(placement.node)});
       p.phase='inspectPlaced';return;
