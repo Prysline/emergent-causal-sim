@@ -102,4 +102,10 @@ assert.deepEqual(easiest.steps.map(step=>step.mode),['kneelCrawl','kneelCrawl'])
 assert.equal(easiest.traversalCost,5);
 assert.equal(easiest.travelTime,9,'speed override changes executable time without silently redefining objective burden');
 
+// Preserve the actual auto-mode burden, not path distance or walk-only cost.
+for(const config of [{detour:'long'},{detour:'none',posture:'prone'},{detour:'none',clearanceHeight:.95,kneelSpeed:.25}]){
+  const {st,human,start,mid,goal}=resetFixture(config);
+  const targets=[goal,start,mid,goal,floor(st,10,7)];
+  assert.deepEqual(SP.traversalCosts(st,human,targets),targets.map(p=>SP.traversalCost(st,human,p)),'batch costs must preserve actual walk/kneel/prone route semantics');
+}
 console.log('v11.50.1 locomotion traversal cost / prone transition calibration regression: ok');
