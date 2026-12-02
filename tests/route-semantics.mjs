@@ -63,6 +63,12 @@ assert.deepEqual(
   'batch pathDistances must preserve standalone pathDistance results for reachable and unreachable goals'
 );
 
+const costGoals=[...batchGoals,actor.position,goal];
+const assertCostParity=()=>assert.deepEqual(SP.traversalCosts(st,actor,costGoals),costGoals.map(p=>SP.traversalCost(st,actor,p)),'ordinary batch costs preserve standalone values, duplicates and order');
+assertCostParity();
+assert.equal(SP.traversalCosts(st,actor,[actor.position])[0],0);
+assert.deepEqual(SP.traversalCosts(st,actor,[]),[]);
+assert.deepEqual(SP.traversalCosts(st,'missing-actor',costGoals),costGoals.map(()=>Infinity));
 assert.equal(SP.pathDistance(st,actor,goal),4,'pre-mutation route must still use the four-edge direct corridor');
 st.furniture.runtimeBlocker={
   id:'runtimeBlocker',
@@ -73,6 +79,8 @@ assert.equal(
   6,
   'route-scope geometry memoization must expire between searches so in-place Furniture mutation is visible immediately'
 );
+assertCostParity();
 delete st.furniture.runtimeBlocker;
+assertCostParity();
 
 console.log('metric route semantics regression: ok');

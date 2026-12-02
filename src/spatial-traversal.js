@@ -496,9 +496,12 @@
   // prefix as its standalone traversalCost plan. Read its actual winning
   // path at settlement, not a separate shortest-distance objective.
   function slotApproachTraversalCosts(st,a,targets,{mode=null}={}){
+    return traversalCostResults(st,a,targets,{mode});
+  }
+  function traversalCostResults(st,a,targets,{mode=null}={}){
     const out=targets.map(()=>({traversalCost:Infinity,pathDistance:Infinity}));
     const origins=routeOriginsForAgent(st,a,'walk'),requested=resolvedRequestedMode(mode);
-    if(!origins.length)return out;
+    if(!origins.length||!targets.length)return out;
     availableModes(a,requested);
     const goals=new Map();
     for(let i=0;i<targets.length;i++){
@@ -518,6 +521,10 @@
       goals.delete(goalKey);return goals.size===0;
     }});
     return out;
+  }
+  // Ordinary route burden, without interaction-specific current-contact overrides.
+  function traversalCosts(st,aOrId,targets){
+    return withGeometrySnapshot(st,()=>traversalCostResults(st,agentFor(st,aOrId),targets).map(result=>result.traversalCost));
   }
   function pathDistances(st,aOrId,targets,{mode=null}={}){
     return withGeometrySnapshot(st,()=>pathDistancesWithin(st,aOrId,targets,{mode}));
@@ -858,6 +865,7 @@
   SP.pathDistance=pathDistance;
   SP.pathDistances=pathDistances;
   SP.traversalCost=traversalCost;
+  SP.traversalCosts=traversalCosts;
   SP.travelTime=travelTime;
   SP.planRoute=planRoute;
   SP.interactionGeometry=interactionGeometry;

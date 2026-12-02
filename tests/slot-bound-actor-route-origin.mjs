@@ -247,4 +247,38 @@ E.reset(20260911);
   assert.ok(eventBy(st,e=>e.data?.actor==='orange'&&e.data?.action==='abort'&&e.data?.actionKind==='eat'),'lost direct-food source must emit an explicit eat abort event');
 }
 
+// A test-only forced decision provider exercises actual choose/startAction,
+// Intent binding and movement. Only the destination query differs.
+let forcedWanderActor=null;
+E.registerDecisionOptionProvider('test.wander-batch-parity',(_st,a)=>a.id===forcedWanderActor?{id:'wander',score:10000,why:['controlled wander parity fixture']}:null);
+const actualBatchCosts=SP.traversalCosts;
+function runWanderLifecycle(actorId,slotId,selector){
+  E.reset(20260911);
+  const st=E.getState(),a=st.agents[actorId];
+  for(const other of Object.values(st.agents))if(other.id!==actorId)other.offMap=true;
+  bindToSlot(st,a,slotId,actorId==='orange'?'lying':'sitting');
+  quiet(a,{hunger:5,thirst:5,fatigue:5,sleepNeed:5,social:5});
+  const states=[],queries=[];
+  forcedWanderActor=actorId;
+  SP.traversalCosts=(state,agent,tiles)=>{
+    const costs=selector(state,agent,tiles);
+    queries.push({actor:agent.id,eligible:tiles.filter((t,i)=>Number.isFinite(costs[i])&&costs[i]>0).map(t=>SP.nodeKey(state,t))});
+    return costs;
+  };
+  try{
+    E.tick();
+    assert.equal(a.action?.kind,'wander','controlled provider must exercise real Wander startAction');
+    assert.ok(a.action.targetTile,'fixture must select a real destination');
+    assert.ok(queries.some(q=>q.actor===actorId&&q.eligible.length>1),'real multi-goal production call required');
+    states.push(JSON.stringify(st));
+    for(let i=0;i<3;i++){E.tick();states.push(JSON.stringify(st));}
+    assert.equal(a.posture.slotId,null,'Wander must actually execute Slot egress');
+    return {states,queries};
+  }finally{SP.traversalCosts=actualBatchCosts;forcedWanderActor=null;}
+}
+for(const [id,slot] of [['zhen','chairNW:seat'],['orange','pet-bed-small-1:bed']]){
+  const reference=runWanderLifecycle(id,slot,(st,a,tiles)=>tiles.map(t=>SP.traversalCost(st,a,t)));
+  const actual=runWanderLifecycle(id,slot,actualBatchCosts);
+  assert.deepEqual(actual,reference,id+' actual Wander lifecycle full canonical state/RNG and ordered candidate parity');
+}
 console.log('Slot-bound actor route-origin / need-feasibility regression: ok');
