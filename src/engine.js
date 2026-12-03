@@ -1007,6 +1007,10 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   }
   function stepWander(a,p){if(!p.targetTile){finishAction(a,{dropHeld:false});return;}if(moveToExact(a,p.targetTile,'閒晃'))finishAction(a,{dropHeld:false});}
 
+  function physicalSupplyNeedsTooHigh(a){
+    const needs=a.needs||{};
+    return needs.fatigue>88||needs.sleepNeed>96||needs.thirst>94||needs.hunger>94;
+  }
   function stepPhysicalIngredientSupply(a,p){
     const source=state.offMapIngredientSources?.[p.sourceId],exit=SP.getExit?.(state,p.exitId),carrier=state.objects?.[p.carrierId];
     if(!source||source.id!==p.sourceId||source.exitId!==p.exitId||!exit||!carrier||carrier.portable!==true
@@ -1016,6 +1020,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       throw new Error('Unknown Physical Ingredient Supply phase: '+String(p.phase));
     if(a.offMap!==['work','return'].includes(p.phase))
       throw new Error('Physical Ingredient Supply off-map/phase mismatch.');
+    // Autonomous supply is optional work, not an obligation to leave after
+    // the decision. Reuse the existing R3 physical work limit before departure.
+    // Never abort off-map through the indoor release lifecycle.
+    if(p.autonomous&&!a.offMap&&physicalSupplyNeedsTooHigh(a)){
+      abortAction(a,'身體狀況已不適合外出取得食材');return;
+    }
     if(!a.offMap&&!SP.exitStructurallyAvailable?.(state,exit)){
       abortAction(a,'外出食材供應出口暫時不可使用');return;
     }
@@ -1060,10 +1070,8 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       return;
     }
     if(p.phase==='work'){
-      const needs=a.needs||{};
       if(source.availableUnits===0){rememberSourceExhausted(a,p);p.phase='return';return;}
-      if(needs.fatigue>88||needs.sleepNeed>96||needs.thirst>94||needs.hunger>94
-        ||(p.unitLimit!==null&&p.acquiredIds.length>=p.unitLimit)){
+      if(physicalSupplyNeedsTooHigh(a)||(p.unitLimit!==null&&p.acquiredIds.length>=p.unitLimit)){
         p.phase='return';return;
       }
       if(!Number.isSafeInteger(source.availableUnits)||source.availableUnits<0
@@ -1562,5 +1570,5 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   function supplyStatus(){const worker=activeSupplyActor();return {stock:foodStock(),trigger:state.supply.trigger,workerId:worker?.id||null,workerName:worker?.name||null,trips:state.supply.trips,totalProduced:state.supply.totalProduced};}
   function reset(seed=DEFAULT_SEED){eventSeq=0;const normalizedSeed=normalizeSeed(seed);state=resetStateSource.createState(normalizedSeed);addEvent(`${VERSION} 初始化：活動疲勞、睡眠需求、物種節律、睡眠中互動刺激、物流容器與 Interaction Geometry 使用單一 core state。`,'system',[],{seed:state.seed});return state;}
 
-  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
+  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
 })();

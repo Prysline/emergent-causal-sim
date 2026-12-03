@@ -150,6 +150,47 @@ function inspectNormally(st,a){
   assert.deepEqual(V.validateState(st).issues,[]);
 }
 {
+  // A real autonomous decision may become unsuitable while the actor is still
+  // indoors. Do not send a thirsty resident outside merely to return empty.
+  const {st,a,source}=reset(2);
+  inspectNormally(st,a);
+  until(()=>a.action?.kind==='externalSupply'&&a.action.autonomous&&a.held===a.action.carrierId&&!a.offMap,'autonomous carrier pickup');
+  const action=a.action,carrierId=a.held;
+  const serial=source.nextSerial;
+  a.needs.thirst=100; // controlled interruption stimulus, not a forced Action
+  until(()=>a.action!==action,'safe indoor interruption',30);
+  assert.equal(a.offMap,false);
+  assert.equal(a.held,null);
+  assert.ok(st.objects[carrierId],'original carrier remains canonical');
+  assert.equal(source.availableUnits,2);
+  assert.equal(source.nextSerial,serial);
+  assert.equal(events(st,'physicalIngredientSupplyExit').length,0);
+  assert.equal(events(st,'physicalIngredientAcquired').length,0);
+  assert.equal(events(st,'physicalIngredientSourceExhausted').length,0);
+  assert.ok(!Object.values(st.reservations).includes(a.id));
+  assert.deepEqual(a.offMapIngredientExperiences,[]);
+  assert.equal(E.physicalReplenishmentOption(st,a),null);
+  assert.deepEqual(V.validateState(st).issues,[]);
+}
+{
+  // Once outside, the same need pressure must use the canonical return path,
+  // not replace an off-map Action with an indoor Action or invent exhaustion.
+  const {st,a,source}=reset(2);
+  inspectNormally(st,a);
+  until(()=>a.offMap&&a.action?.autonomous&&a.action.phase==='work','autonomous departure');
+  const carrierId=a.held;
+  a.needs.thirst=100;
+  until(()=>events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id),'need-driven physical return',40);
+  assert.equal(a.offMap,false);
+  assert.equal(a.held,null);
+  assert.equal(source.availableUnits,2);
+  assert.equal(events(st,'physicalIngredientAcquired').length,0);
+  assert.equal(events(st,'physicalIngredientSourceExhausted').length,0);
+  assert.deepEqual(a.offMapIngredientExperiences,[]);
+  assert.equal(events(st,'physicalIngredientSupplyReturn')[0].data.carrier,carrierId);
+  assert.deepEqual(V.validateState(st).issues,[]);
+}
+{
   const {st,a}=reset(0);
   inspectNormally(st,a);
   until(()=>events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id),'known source can actually be empty');

@@ -166,7 +166,7 @@
       ||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return null;
     if(!K||!I||!S)throw new Error('Autonomous Physical Supply requires Container Knowledge and canonical Ingredient/Volume.');
     const n=a.needs||{},h=Math.min(80,Number(n.hunger)||0);
-    if(h<=0||n.fatigue>88||n.sleepNeed>96||n.thirst>94||n.hunger>94)return null;
+    if(h<=0||E.physicalSupplyNeedsTooHigh(a))return null;
     const records=a.containerObservations.map(x=>K.readContainer(st,a,x.containerId));
     if(records.some(x=>x.recentItems.some(item=>item.ingredientTypeId||item.meal)))return null;
     if(priorOptions?priorOptions.some(x=>x.id==='eat'||(x.id==='cookMeal'&&x.ingredientId)):(E.canSatisfyHunger(a)||decisionOptionFor(st,a)))return null;
