@@ -17,3 +17,7 @@ Fatigue or other need interruption, finite-source depletion and volume capacity 
 R3 provides a physically valid, explicitly planned supply trip. It does **not** add the autonomous decision to seek ingredients, automatic unloading to the pantry, Cooking/Serving supply loop, automatic source regeneration, or legacy Food Resource retirement. Those belong to R4/R5/R6 separately. Non-Food Resource amount semantics remain independent.
 
 `tests/food-offmap-physical-supply.mjs` is a true production-loader Engine regression for real B scene, multiple items, finite stock, capacity, partial return, exit closure, collision, authoring validation and causal World Events. Exact-head CI is required before merge.
+
+## R4-B1/B2 integration (11.86.0)
+
+The original explicit R3 builder retains its existing validation; the autonomous provider instead validates known source references, own observed shortage and carrier opportunity without consulting hidden `availableUnits` or remote cargo volume. Contact reinspection precedes autonomous pickup. Actual off-map work alone observes exhaustion, and physical workers no longer participate in the legacy single-worker gate. The return still releases the original carrier near the exit; autonomous unloading is B3. See `docs/food-r4b-autonomous-supply.md`.

@@ -63,7 +63,7 @@
   function isWorldObservableEvent(e){return episodicPolicyForEvent(E.getState?.(),e).episodic;}
   function canObserveEvent(st,a,e){
     if(!a||!e||!episodicPolicyForEvent(st,e).episodic)return false;const d=e.data||{};
-    if(a.id===d.actor)return true;if(a.offMap||E.isSleeping?.(a))return false;if(a.id===d.target)return true;
+    if(a.id===d.actor)return true;if(d.action==='physicalIngredientAcquired')return false;if(a.offMap||E.isSleeping?.(a))return false;if(a.id===d.target)return true;
     const p=eventPosition(st,e);if(!p||!a.position)return false;const ar=SP.roomAt?.(st,a.position),er=SP.roomAt?.(st,p);if(ar&&er&&ar!==er)return false;
     return (SP.manhattan?.(a.position,p)??Infinity)<=EPISODIC_OBSERVATION_RANGE;
   }

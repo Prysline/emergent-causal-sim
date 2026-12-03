@@ -5,7 +5,7 @@
   const Base=window.SimWorldAuthoring,I=window.SimIngredient,F=window.SimFood;
   if(Base?.VERSION!=='world-authoring-v24'||I?.VERSION!=='food-ingredient-v1'||F?.VERSION!=='food-v4-contained-meal')
     throw new Error('Core Default World B requires World Authoring v24, Ingredient v1 and Food v2.');
-  const VERSION='world-authoring-v31',clone=Base.cloneAuthoring;
+  const VERSION='world-authoring-v32',clone=Base.cloneAuthoring;
   const p=(x,y)=>({x,y,z:0});
   function baseDocument(source){const out=clone(source||{});out.authoringSchema=Base.VERSION;return out;}
   function validateOffMapIngredientSources(source,errors){
@@ -31,6 +31,12 @@
   function validateAuthoring(source){
     const report=Base.validateAuthoring(baseDocument(source)),errors=[...report.errors];
     validateOffMapIngredientSources(source,errors);
+    for(const [id,resident] of Object.entries(source?.residents||{})){
+      const ids=resident?.initial?.knownOffMapIngredientSourceIds;
+      if(ids===undefined)continue;
+      if(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(key=>typeof key!=='string'||!Object.prototype.hasOwnProperty.call(source.offMapIngredientSources||{},key))||(ids.length&&resident.kind!=='human'))
+        errors.push({code:'authoring_known_offmap_source_invalid',path:'residents.'+id+'.initial.knownOffMapIngredientSourceIds',message:'Known off-map sources must be unique existing source references for a human resident.'});
+    }
     const L=window.SimSurfacePlacement,objects=source?.entities?.objects||{},supports=new Map();
     if(L?.VERSION!=='surface-placement-v1-cell-area')throw new Error('World Authoring requires canonical Surface Placement.');
     for(const [id,object] of Object.entries(objects)){
@@ -60,7 +66,9 @@
   }
   function canonicalizeAuthoring(source){
     assertValidAuthoring(source);
-    const doc=Base.canonicalizeAuthoring(baseDocument(source));doc.authoringSchema=VERSION;return doc;
+    const doc=Base.canonicalizeAuthoring(baseDocument(source));doc.authoringSchema=VERSION;
+    for(const resident of Object.values(doc.residents||{}))resident.initial?.knownOffMapIngredientSourceIds?.sort();
+    return doc;
   }
   function buildBDefault(){
     const doc=clone(Base.DEFAULT_WORLD_AUTHORING);
@@ -153,6 +161,7 @@
     for(const [id,[x,y]] of Object.entries({
       zhen:[10,4],zhou:[5,7],orange:[8,7]
     }))doc.residents[id].initial.placement={mode:'exact',node:p(x,y)};
+    for(const id of ['zhen','zhou'])doc.residents[id].initial.knownOffMapIngredientSourceIds=['externalIngredientSupplyA'];
     return doc;
   }
   const DEFAULT_WORLD_AUTHORING=Object.freeze(canonicalizeAuthoring(buildBDefault()));
