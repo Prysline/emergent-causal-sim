@@ -39,6 +39,7 @@ function patch(path,body,mode){
       ['bestSlotApproachResult','slot','{actor:globalThis.__callerProbe.actor(args[2]),slot:typeof args[1]==="string"?args[1]:args[1]?.id,options:args[3],result:true}'],
       ['planRoute','planRoute','{actor:globalThis.__callerProbe.actor(args[1]),goal:args[2],options:args[3]}'],
       ['interactionTraversalCosts','interactionCosts','{actor:globalThis.__callerProbe.actor(args[1]),goals:args[2],options:args[3]}'],
+      ['traversalCosts','traversalCosts','{actor:globalThis.__callerProbe.actor(args[1]),goals:args[2]}'],
       ['slotApproachTraversalCosts','slotCosts','{actor:globalThis.__callerProbe.actor(args[1]),goals:args[2],options:args[3]}'],
       ['objectiveCostsFromOrigins','objectiveCosts','{actor:globalThis.__callerProbe.actor(args[1]),origins:args[2],goals:args[3],options:args[4]}'],
       ['routeStateSearchWithin','search','globalThis.__callerProbe.searchMeta(args)']

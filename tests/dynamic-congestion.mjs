@@ -220,9 +220,13 @@ function assertSlotParity(st,slot,a,label){
   assert.equal(exits.length,2,'controlled origin must expose two legal egress nodes');
   assert.equal(SP.slotApproachNodes(st,target,a,'walk').length,2);
   assert.ok(assertSlotParity(st,target,a,'slot-bound multi-source origins'));
+  const floorGoals=Object.values(st.map.tiles).filter(t=>SP.walkable(st,t));
+  const checkBatch=()=>assert.deepEqual(SP.traversalCosts(st,a,floorGoals),floorGoals.map(t=>SP.traversalCost(st,a,t)));
+  checkBatch();
   other.offMap=false;other.position={...exits[0]};other.posture={kind:'standing',slotId:null,furnitureId:null};
   assert.equal(SP.routeOriginsForAgent(st,a,'walk').length,1,'occupied egress must be excluded');
   assert.ok(assertSlotParity(st,target,a,'changed egress occupancy'));
+  checkBatch();
   other.offMap=true;
   a.posture={kind:'standing',slotId:null,furnitureId:null};a.position={...exits[0]};
   // Define a valid, deliberately wider portable Object locally rather
@@ -236,9 +240,11 @@ function assertSlotParity(st,slot,a,label){
   assert.equal(loadedEnvelope.carriedObjectId,cargo.id);
   assert.ok(loadedEnvelope.clearanceWidth>emptyEnvelope.clearanceWidth,'carry fixture must actually change the traversal envelope');
   assertSlotParity(st,target,a,'current carried Object envelope');
+  checkBatch();
   a.held=null;cargo.position={...a.position};
   assert.deepEqual(P.getEffectiveTraversalEnvelope(st,a,'walk'),emptyEnvelope,'release must restore the current body-only envelope');
   assert.ok(assertSlotParity(st,target,a,'released carry envelope must be queried fresh'));
+  checkBatch();
 }
 
 function measureTargetRouteWork(agentId,kind,selector=SP.bestSlotApproachNode){
@@ -299,4 +305,67 @@ for(const kind of ['sleep','rest']){
   assert.equal(runSelection(batchSlotApproach),runSelection(legacySlotApproach),kind+' production tick must preserve canonical state and RNG');
 }
 
+// Wander's actual factory, including no-goal, singleton and explicit-target boundaries.
+const batchWanderCosts=SP.traversalCosts;
+const standaloneWanderCosts=(st,a,tiles)=>tiles.map(t=>SP.traversalCost(st,a,t));
+for(const count of [0,1,2]){
+  function build(selector){
+    const {st,mover:a,other,start,mid,goal}=resetFixture({knownWidth:false});
+    st.map.boundaries={};st.doors={};st.objects={};st.sources={};st.structures={};
+    other.offMap=true;
+    for(const [i,p] of [mid,goal].entries())st.map.tiles[`${p.x},${p.y}`].walkable=i<count;
+    const tiles=Object.values(st.map.tiles).filter(t=>SP.walkable(st,t));
+    const costs=selector(st,a,tiles);
+    const eligible=tiles.filter((t,i)=>Number.isFinite(costs[i])&&costs[i]>0);
+    assert.equal(eligible.length,count,'controlled corridor must exercise exact eligible count');
+    const rngBefore=st.rngState;
+    SP.traversalCosts=selector;
+    try{
+      const action=E.buildAction(a,{id:'wander'});
+      assert.equal(st.rngState,count?(rngBefore+0x6D2B79F5)>>>0:rngBefore,'exact destination RNG draw count');
+      if(count)assert.ok(eligible.some(t=>SP.nodeSame(st,t,action.targetTile)));
+      else assert.equal(action.targetTile,null);
+      return {eligible,action,state:JSON.stringify(st)};
+    }finally{SP.traversalCosts=batchWanderCosts;}
+  }
+  assert.deepEqual(build(batchWanderCosts),build(standaloneWanderCosts),'Wander factory eligibility/order/state/RNG parity');
+}
+{
+  const {st,mover:a,goal}=resetFixture({knownWidth:false});
+  const rng=st.rngState;
+  SP.traversalCosts=()=>{throw new Error('explicit Wander target must bypass batch');};
+  try{
+    assert.ok(SP.nodeSame(st,E.buildAction(a,{id:'wander',targetTile:goal}).targetTile,goal));
+    assert.equal(st.rngState,rng);
+  }finally{SP.traversalCosts=batchWanderCosts;}
+}
+// Fixed actual factory workload, not a naturally occurring story/tick.
+function measureWanderFactory(selector){
+  const {st,mover:a,other}=resetFixture({knownWidth:false});
+  st.map.boundaries={};st.doors={};st.objects={};st.sources={};st.structures={};
+  other.offMap=true;
+  for(const [x,y] of [[1,1],[2,1],[3,1],[1,2],[2,2],[3,2],[1,3],[2,3],[3,3]]){
+    const t=st.map.tiles[`${x},${y}`];t.terrain='floor';t.walkable=true;
+  }
+  const originalF=SP.traversalFeasibility,originalP=SP.getPassageProfile;
+  const counts={feasibility:0,passage:0,batches:0,goals:0};
+  SP.traversalFeasibility=(...args)=>{counts.feasibility++;return originalF(...args);};
+  SP.getPassageProfile=(...args)=>{counts.passage++;return originalP(...args);};
+  SP.traversalCosts=(st,a,tiles)=>{counts.batches++;counts.goals+=tiles.length;return selector(st,a,tiles);};
+  try{
+    const action=E.buildAction(a,{id:'wander'});
+    assert.ok(action.targetTile);
+    return {action,state:JSON.stringify(st),counts};
+  }finally{
+    SP.traversalCosts=batchWanderCosts;SP.traversalFeasibility=originalF;SP.getPassageProfile=originalP;
+  }
+}
+const oldWander=measureWanderFactory(standaloneWanderCosts),newWander=measureWanderFactory(batchWanderCosts);
+assert.deepEqual(newWander.action,oldWander.action);
+assert.equal(newWander.state,oldWander.state);
+assert.equal(newWander.counts.batches,1);
+assert.equal(newWander.counts.goals,oldWander.counts.goals);
+assert.ok(newWander.counts.goals>2&&newWander.counts.feasibility>0&&newWander.counts.feasibility<oldWander.counts.feasibility,'batch must eliminate repeated feasibility work');
+assert.ok(newWander.counts.passage<=oldWander.counts.passage,'public passage query count must not increase');
+console.log('WANDER_BATCH_COMPARISON '+JSON.stringify({before:oldWander.counts,after:newWander.counts}));
 console.log('Dynamic Congestion regression: ok');

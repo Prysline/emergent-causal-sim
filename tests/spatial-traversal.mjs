@@ -32,6 +32,24 @@ const humanPath=SP.astar(st,zhen.position,table(st,5,2),zhen.id);
 assert.ok(humanPath.length>=2,'人類仍應能爬上餐桌');
 assert.ok(SP.pathCost(st,zhen,table(st,5,2))>SP.pathCost(st,orange,table(st,5,2)),'人類爬桌成本應高於貓');
 
+// Ordinary batch costs must distinguish the same XY on Floor and Surface,
+ // and must use real cross-surface movement in both directions.
+for(const a of [orange,zhen]){
+  const before={...a.position};
+  const goals=[floor(st,5,2),table(st,5,2),floor(st,5,1),table(st,5,2)];
+  for(const origin of [floor(st,5,1),table(st,5,2)]){
+    a.position={...origin};
+    const expected=goals.map(p=>SP.traversalCost(st,a,p));
+    assert.ok(Number.isFinite(expected[0])&&Number.isFinite(expected[1]));
+    assert.deepEqual(SP.traversalCosts(st,a,goals),expected,'cross-Surface batch preserves ordinary cost and node identity');
+    if(origin.surfaceId==='diningTable:surface'){
+      assert.equal(expected[1],0);
+      assert.ok(expected[0]>0,'same XY on Floor requires real traversal from Surface');
+    }
+  }
+  a.position=before;
+}
+
 const tray={kind:'object',id:'legacyResourceMealTray'};
 orange.position={...floor(st,5,2)};
 assert.equal(SP.isAtInteraction(st,orange,tray,'eatFrom'),false,'橘子在同 XY 的桌下 floor 不能吃到桌面食物');
