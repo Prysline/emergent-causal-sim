@@ -22,6 +22,74 @@
     a.usageHabits[key]=summary;return summary;
   }
 
+  // Latest actor-private observation, never a current inventory mirror.
+  const CONTAINER_KNOWLEDGE_VERSION=W.CONTAINER_KNOWLEDGE_VERSION,FRESH_TICKS=W.CONTAINER_KNOWLEDGE_FRESH_TICKS;
+  if(!CONTAINER_KNOWLEDGE_VERSION||!Number.isSafeInteger(FRESH_TICKS)||FRESH_TICKS<=0)throw new Error('Container Knowledge requires its Memory schema.');
+  const clone=value=>JSON.parse(JSON.stringify(value));
+  function assertActor(st,a){
+    if(st!==E.getState()||st.agents?.[a?.id]!==a||!Array.isArray(a.containerObservations))
+      throw new Error('Container knowledge requires the live canonical actor and initialized Memory.');
+  }
+  function itemObservation(item,tick){
+    return {objectId:item.id,observedTick:tick,ingredientTypeId:item.ingredient?.typeId||null,
+      meal:item.meal!==undefined,volumeCubicMeters:window.SimObjectStorageVolume.physicalVolumeCubicMeters(item)};
+  }
+  function replaceRecord(records,key,value,record){
+    const index=records.findIndex(x=>x[key]===value);
+    if(index<0)records.push(record);else records[index]=record;
+    records.sort((a,b)=>a[key].localeCompare(b[key]));
+  }
+  function readContainer(st,a,containerId){
+    const record=a?.containerObservations?.find(x=>x.containerId===containerId);
+    if(!record)return null;
+    return {...clone(record),fresh:Number.isSafeInteger(record.observedTick)&&st.tick-record.observedTick<FRESH_TICKS,
+      recentItems:clone(record.items.filter(x=>st.tick-x.observedTick<FRESH_TICKS))};
+  }
+  function commitInspection(st,a,evidence,eventId){
+    assertActor(st,a);
+    const event=st.causes?.[eventId];
+    if(!evidence||evidence.actorId!==a.id||evidence.observedTick!==st.tick||E.isSleeping(a)||!a.action
+      ||event?.tick!==st.tick||event.data?.actor!==a.id||event.data?.action!=='inspectContainer'
+      ||event.data?.sourceId!==evidence.sourceId)return null;
+    const observed=E.inspectContainedObjects(a,evidence.sourceId);
+    if(!observed||JSON.stringify(observed.objectIds)!==JSON.stringify(evidence.objectIds))return null;
+    const container=SP.objectContainerTarget(st,evidence.sourceId);
+    const record={containerId:container.id,containerKind:container.kind,observedTick:st.tick,
+      sourceEventId:eventId||null,items:observed.objectIds.map(id=>itemObservation(st.objects[id],st.tick))};
+    replaceRecord(a.containerObservations,'containerId',container.id,record);
+    return clone(record);
+  }
+  // This is an execution-only projection of one's own committed mutation. It does
+  // not refresh the full inspection timestamp or observe anyone else's changes.
+  function recordOwnTransfer(st,a,objectId,fromId,toId){
+    assertActor(st,a);
+    if(fromId){
+      const previous=a.containerObservations.find(x=>x.containerId===fromId);
+      if(previous){previous.items=previous.items.filter(x=>x.objectId!==objectId);previous.lastChangedTick=st.tick;}
+    }
+    if(toId){
+      const item=st.objects?.[objectId],target=SP.objectContainerTarget(st,toId);
+      if(!item||item.containedBy!==toId||!target)throw new Error('Own transfer evidence requires committed containment.');
+      const previous=a.containerObservations.find(x=>x.containerId===toId);
+      const record=previous||{containerId:toId,containerKind:target.kind,observedTick:null,sourceEventId:null,items:[]};
+      replaceRecord(record.items,'objectId',objectId,itemObservation(item,st.tick));record.lastChangedTick=st.tick;
+      replaceRecord(a.containerObservations,'containerId',toId,record);
+    }
+  }
+  function recordSourceExperience(st,a,sourceId,status,eventId){
+    assertActor(st,a);
+    if(!a.knownOffMapIngredientSourceIds.includes(sourceId))return null;
+    const event=st.causes?.[eventId];
+    if(!a.offMap||!event||event.data?.actor!==a.id||event.data?.sourceId!==sourceId
+      ||!['acquired','exhausted'].includes(status)
+      ||event.data.action!==(status==='acquired'?'physicalIngredientAcquired':'physicalIngredientSourceExhausted'))
+      throw new Error('Source experience requires the actor’s actual off-map outcome.');
+    const record={sourceId,status,observedTick:st.tick,sourceEventId:eventId};
+    replaceRecord(a.offMapIngredientExperiences,'sourceId',sourceId,record);
+    return clone(record);
+  }
+  window.SimContainerKnowledge=Object.freeze({VERSION:CONTAINER_KNOWLEDGE_VERSION,FRESH_TICKS,readContainer,commitInspection,recordOwnTransfer,recordSourceExperience});
+
   function normalizeMemoryState(st){
     for(const a of Object.values(st?.agents||{})){
       if(!Array.isArray(a.episodicMemories))a.episodicMemories=[];
