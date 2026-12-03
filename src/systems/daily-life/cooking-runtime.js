@@ -144,8 +144,18 @@
     if(!target||target.entity.objectContainment!==true||!available(st,a,target.kind+':'+id))return null;
     if(target.kind==='object'&&(target.entity.portable!==true||target.entity.resourceContainer===true||E.holderOf(id)))return null;
     const affordance=target.kind==='object'?'pickup':'default',contact=SP.isAtInteraction(st,a,{kind:target.kind,id},affordance);
-    const known=contact||(target.kind==='furniture'?furnitureKnown(st,a,target.entity):
-      P.classifyObjectPointVisualAvailability(st,a,target.entity)?.visualAvailable===true);
+    let known=contact;
+    if(!known){
+      if(target.kind==='furniture')known=furnitureKnown(st,a,target.entity);
+      else{
+        // Ground pickup can require a different posture even on the same node.
+        // Without legal contact, a coincident point has no defined visual bearing.
+        // Do not manufacture visibility or relax Perception's strict geometry.
+        const position=SP.objectPosition(st,id);
+        if(!position||(Math.abs(position.x-a.position.x)<1e-12&&Math.abs(position.y-a.position.y)<1e-12))return null;
+        known=P.classifyObjectPointVisualAvailability(st,a,target.entity)?.visualAvailable===true;
+      }
+    }
     if(!known)return null;
     const cost=SP.bestInteractionPositionResult(st,a,{kind:target.kind,id},affordance)?.traversalCost;
     return Number.isFinite(cost)?{id,kind:target.kind,cost}:null;

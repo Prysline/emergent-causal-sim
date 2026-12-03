@@ -33,15 +33,26 @@ function reset(units=2,known=true){
   for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;
   quiet(a);
   const carrier=st.objects.basketA;
-  // Place a legal ordinary carrier at the actual pantry contact in this focused
-  // initial fixture so the no-cookware inspection and pickup can both be witnessed.
+  const P=SimPerception,carrierPosition=SP.objectPosition(st,carrier.id);
+  // Real coincident standing position is not necessarily a legal ground-pickup
+  // contact. Query must be pure and must not ask Perception for undefined bearing.
+  a.position={...carrierPosition};
+  assert.equal(a.posture.kind,'standing');
+  assert.equal(SP.isAtInteraction(st,a,{kind:'object',id:carrier.id},'pickup'),false);
+  const coincidentBefore=JSON.stringify(st);
+  assert.equal(E.containerInspectionTarget(st,a,carrier.id),null);
+  assert.equal(JSON.stringify(st),coincidentBefore);
+  // Keep the authored basket at its real location. Find an actual pantry contact
+  // with distinct visible basket position and legal pickup route, not two
+  // objects artificially sharing a representative point.
   let witness=false;
   for(const position of SP.interactionPositions(st,{kind:'furniture',id:PANTRY},a,'default')){
+    if(position.x===carrierPosition.x&&position.y===carrierPosition.y)continue;
     a.position={...position};
-    carrier.position={x:position.x,y:position.y,z:position.z??0};
+    a.facing=P.directionToward(a.position,carrierPosition);
     if(E.inspectContainedObjects(a,PANTRY)&&E.containerInspectionTarget(st,a,carrier.id)){witness=true;break;}
   }
-  assert.ok(witness,'fixture requires real shared pantry/carrier contact geometry');
+  assert.ok(witness,'fixture requires real pantry contact and distinct observed carrier with legal pickup route');
   return {st,a,carrier,source:st.offMapIngredientSources[SOURCE]};
 }
 function until(predicate,label,limit=180){
