@@ -22,3 +22,7 @@ The first R4-A2 exact-head Node suite passed, but Browser step-batch QA measured
 ## B1 integration (Surface placement)
 
 Historical B1 entry: local pantry eligibility originally used actual capacity before movement. C supersedes that query timing: intrinsic fit at inspection, actual space at preparation contact and at final held staging contact, all through `SimSpatial.supportPlacementCells` and the same B1 legality owner. If the designated surface no longer has a legal cell, the existing bounded wait/abort lifecycle applies, never recording a false `objectSupportPlacement`. Generic abort cleanup remains distinct. Remote unknown food identity remains unknown.
+
+## R4-B1 observation integration
+
+The pure `inspectContainedObjects` query remains unchanged; actual pantry Action contact commits actor-private latest observation through the shared Container Knowledge owner. Remote recent empty knowledge suppresses speculative repeated Cooking inspection; current local contact evidence takes precedence. No remote live cargo lookup or change to the material/placement contract. See `docs/food-r4b-autonomous-supply.md`.

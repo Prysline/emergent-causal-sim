@@ -19,7 +19,7 @@
   function registerActionLabelResolver(id,resolver,order=0){if(!id||typeof resolver!=='function')throw new Error('action label resolver requires id + function');if(actionLabelResolvers.some(x=>x.id===id))throw new Error(`duplicate action label resolver: ${id}`);const entry={id,resolver,order:Number(order)||0};actionLabelResolvers.push(entry);actionLabelResolvers.sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));return entry;}
   function listActionLabelResolvers(){return actionLabelResolvers.map(({id,order})=>({id,order}));}
   function resolveActionLabel(a){for(const entry of actionLabelResolvers){const label=entry.resolver(state,a);if(typeof label==='string'&&label)return label;}return null;}
-  function providerDecisionOptions(a){const out=[];for(const entry of decisionOptionProviders){const value=entry.provider(state,a);if(value==null)continue;for(const option of Array.isArray(value)?value:[value])if(option?.id&&Number.isFinite(option.score))out.push({...option,decisionProviderId:option.decisionProviderId||entry.id});}return out;}
+  function providerDecisionOptions(a,baseOptions=[]){const out=[];for(const entry of decisionOptionProviders){const value=entry.provider(state,a,Object.freeze([...baseOptions,...out]));if(value==null)continue;for(const option of Array.isArray(value)?value:[value])if(option?.id&&Number.isFinite(option.score))out.push({...option,decisionProviderId:option.decisionProviderId||entry.id});}return out;}
 
   function configureResetStateSource(id,createState){
     if(state)throw new Error('Reset state source must be configured before runtime state exists.');
@@ -80,7 +80,13 @@
   function entityRef(id){if(!id)return null;if(state.agents[id])return `agent:${id}`;if(state.objects[id])return `object:${id}`;if(state.sources[id])return `source:${id}`;if(state.furniture[id])return `furniture:${id}`;if(SP.getSlot(state,id))return `slot:${id}`;return null;}
   function normalizeEventEntities(data){const refs=new Set(data.entities||[]);for(const k of ['actor','target','container','carrier','source','from','to','furniture']){const ref=entityRef(data[k]);if(ref)refs.add(ref);}if(data.slot)refs.add(`slot:${data.slot}`);return [...refs];}
   function addEvent(text,type='normal',causeIds=[],data={}){const id=`e${++eventSeq}`,payload={...data,entities:normalizeEventEntities(data)},e={id,tick:state.tick,time:timeStr(),text,type,causeIds:[...new Set(causeIds.filter(Boolean))],data:payload};state.events.unshift(e);state.causes[id]=e;if(state.events.length>300)state.events.pop();if(eventSeq%200===0)pruneCauses();dispatchEventCreated(e);return id;}
-  function pruneCauses(){const keep=new Set(state.events.map(e=>e.id));for(const a of Object.values(state.agents))if(a.causes?.intoxication)keep.add(a.causes.intoxication);const marked=new Set();const mark=id=>{if(!id||marked.has(id))return;const e=state.causes[id];if(!e)return;marked.add(id);keep.add(id);for(const c of e.causeIds||[])mark(c);};[...keep].forEach(mark);for(const id of Object.keys(state.causes))if(!keep.has(id))delete state.causes[id];}
+  function pruneCauses(){const keep=new Set(state.events.map(e=>e.id));for(const a of Object.values(state.agents)){
+    if(a.causes?.intoxication)keep.add(a.causes.intoxication);
+    for(const observation of a.containerObservations||[])if(observation.sourceEventId)keep.add(observation.sourceEventId);
+    for(const experience of a.offMapIngredientExperiences||[])if(experience.sourceEventId)keep.add(experience.sourceEventId);
+    for(const eventId of a.action?.decisionObservationEventIds||[])keep.add(eventId);
+    if(a.action)for(const contributor of a.decisionEvidence?.contributors||[])if(contributor.sourceEventId)keep.add(contributor.sourceEventId);
+  }const marked=new Set();const mark=id=>{if(!id||marked.has(id))return;const e=state.causes[id];if(!e)return;marked.add(id);keep.add(id);for(const c of e.causeIds||[])mark(c);};[...keep].forEach(mark);for(const id of Object.keys(state.causes))if(!keep.has(id))delete state.causes[id];}
   function addNoise(position,amount,ttl=2,kind='activity'){state.noiseEvents.push({position:{...position},amount,ttl,kind});}
 
   function tileEndpointId(p){return `tile:${SP.key(p)}`;}
@@ -125,7 +131,9 @@
       &&!object.containedBy&&!object.supportId&&SP.objectNode?.(state,id)?.surfaceId==='floor'
       &&SP.isAtInteraction?.(state,a,{kind:'object',id},'pickup')===true;
     if(a.held&&a.held!==id)releaseHeld(a);
+    const fromId=object.containedBy||null;
     a.held=id;delete object.supportId;delete object.containedBy;
+    if(fromId)rememberOwnTransfer(a,id,fromId,null);
     if(floorPickup)a.action.postPickupRecovery=true;
     return true;
   }
@@ -142,6 +150,31 @@
     if(!SP.isAtInteraction(state,a,{kind:source.kind,id:source.id},affordance))return null;
     return Object.freeze({actorId:a.id,sourceId:source.id,observedTick:state.tick,
       objectIds:Object.freeze(O.containedObjects(state,source.id).map(x=>x.id).sort())});
+  }
+  function containerKnowledge(a){
+    if(a.containerObservations===undefined)return null; // deliberately reduced Engine profiles
+    const K=window.SimContainerKnowledge;
+    if(!K)throw new Error('Initialized Container Knowledge requires its Memory owner.');
+    return K;
+  }
+  function rememberOwnTransfer(a,id,fromId,toId){
+    containerKnowledge(a)?.recordOwnTransfer(state,a,id,fromId,toId);
+  }
+  function inspectAndRemember(a,sourceId){
+    const observed=inspectContainedObjects(a,sourceId),K=containerKnowledge(a);
+    if(!observed||!K||isSleeping(a))return observed;
+    const eventId=addEvent(a.name+'檢視'+(state.furniture[sourceId]?.name||endpointName(sourceId))+'。','normal',[],{
+      actor:a.id,action:'inspectContainer',sourceId,position:positionRef(a.position),entities:[entityRef(sourceId)].filter(Boolean)});
+    if(!K.commitInspection(state,a,observed,eventId))throw new Error('Actual Container inspection lost its contact evidence.');
+    return observed;
+  }
+  function rememberSourceExhausted(a,p){
+    const K=containerKnowledge(a);
+    if(!K||!a.knownOffMapIngredientSourceIds.includes(p.sourceId))return;
+    const eventId=addEvent(a.name+'確認外部食材來源已耗盡。','normal',
+      [p.lastAcquisitionEventId||p.exitEventId].filter(Boolean),{
+        actor:a.id,owner:a.id,action:'physicalIngredientSourceExhausted',sourceId:p.sourceId,visibility:'private'});
+    K.recordSourceExperience(state,a,p.sourceId,'exhausted',eventId);
   }
   function transferredChildFits(sourceId,destinationId,objectId){
     const item=state.objects?.[objectId];
@@ -166,6 +199,7 @@
     if(!observed?.objectIds.includes(objectId)||!transferredChildFits(sourceId,destinationId,objectId)
       ||!SP.isAtInteraction(state,a,{kind:target.kind,id:target.id},target.kind==='object'?'receive':'default'))return null;
     state.objects[objectId].containedBy=destinationId;
+    rememberOwnTransfer(a,objectId,sourceId,destinationId);
     const acquisition=Object.values(state.causes).find(e=>e.data?.action==='physicalIngredientAcquired'&&e.data.ingredientId===objectId)?.id||null;
     const eventId=addEvent(a.name+'把'+endpointName(objectId)+'從'+endpointName(sourceId)+'轉移至'+endpointName(destinationId)+'。','good',
       [...causeIds,acquisition].filter(Boolean),{actor:a.id,action:'objectContainerTransfer',objectId,from:sourceId,to:destinationId,
@@ -179,7 +213,8 @@
     if(target.kind==='object'&&(holderOf(target.id)||reservationOwner('object:'+target.id)?.id&&reservationOwner('object:'+target.id).id!==a.id))return false;
     if(!O.objectStorageLegality(state,target.id,object.id))return false;
     if(!SP.isAtInteraction?.(state,a,{kind:target.kind,id:target.id},target.kind==='object'?'receive':'default'))return false;
-    delete object.position;delete object.supportId;object.containedBy=target.id;a.held=null;return true;
+    delete object.position;delete object.supportId;object.containedBy=target.id;a.held=null;
+    rememberOwnTransfer(a,object.id,null,target.id);return true;
   }
   function releaseHeld(a){if(!a.held)return null;if(typeof SP.releaseHeldObjectNearby!=='function')throw new Error('engine.js requires Spatial nearby placement lifecycle.');const result=SP.releaseHeldObjectNearby(state,a);if(!result)throw new Error('Held Object release requires a canonical nearby placement result.');return result;}
   function locomotionRuntime(){return window.SimLocomotion||null;}
@@ -422,7 +457,7 @@
   function logisticsContainers(resource,a){return Object.values(state.objects).filter(c=>logisticsContainerCanCarry(c,resource)&&O.canHoldObject(state,a,c)&&capacityLeft(c.id)>.05).filter(c=>{const holder=holderOf(c.id),reserved=reservationOwner(`object:${c.id}`);return (!holder||holder.id===a.id)&&(!reserved||reserved.id===a.id);}).map(c=>({c,d:targetTraversalCost(a,{kind:'object',id:c.id},'pickup'),empty:sumContents(c)})).filter(x=>Number.isFinite(x.d)).sort((x,y)=>x.empty-y.empty||x.d-y.d).map(x=>x.c);}
   function sourceForRestock(job,a){if(job.sourceRole==='resourceSource'){const sources=SP.entitiesWithRole(state,job.sourceRole,['sources']).filter(s=>s.resource===job.resource&&amountAt(s.id,job.resource)>0);return sources.map(s=>({id:s.id,kind:'source',d:targetTraversalCost(a,{kind:'source',id:s.id},'fill')})).sort((x,y)=>x.d-y.d)[0]||null;}const sources=containersByRole(job.sourceRole).filter(c=>amountAt(c.id,job.resource)>0);return sources.map(c=>({id:c.id,kind:'object',d:targetTraversalCost(a,{kind:'object',id:c.id},'takeResource')})).sort((x,y)=>x.d-y.d)[0]||null;}
   function restockJobs(a){const jobs=[];for(const c of Object.values(state.objects)){const r=c.restock;if(!r)continue;const current=amountAt(c.id,r.resource);if(current>=r.low)continue;const source=sourceForRestock(r,a);if(!source)continue;const carrier=r.strategy==='logisticsContainer'?logisticsContainers(r.resource,a)[0]:null;if(r.strategy==='logisticsContainer'&&!carrier)continue;jobs.push({destinationId:c.id,sourceId:source.id,sourceKind:source.kind,resource:r.resource,strategy:r.strategy,carrierId:carrier?.id||null,urgency:r.low-current,score:38+(r.low-current)});}return jobs.sort((x,y)=>y.score-x.score);}
-  function activeSupplyActor(){return Object.values(state.agents).find(a=>a.action?.kind==='externalSupply')||null;}
+  function activeSupplyActor(){return Object.values(state.agents).find(a=>a.action?.kind==='externalSupply'&&a.action.mode===undefined)||null;}
   function worldExitFor(a){return (SP.allExits?.(state)||[]).filter(exit=>SP.exitStructurallyAvailable?.(state,exit)).map(exit=>({exit,d:routeBurden(a,exit.access)})).filter(x=>Number.isFinite(x.d)).sort((x,y)=>x.d-y.d||x.exit.id.localeCompare(y.exit.id))[0]?.exit||null;}
   function externalSupplyDestination(){return containersByRole('externalSupplyDestination')[0]||null;}
   function sleepChoice(a){const p=sleepProfile(a),bias=circadianSleepBias(a),propensity=sleepPropensity(a);if(a.needs.sleepNeed<p.minimumSleepNeed||propensity<p.sleepOpportunityThreshold)return null;const legal=SP.sleepTargets(state,a),conflict=window.SimSleepConflict?.hasPreferredSleepConflict?.(state,a),approach=window.SimSleepConflict?.hasPreferredSleepApproachOpportunity?.(state,a);if(!legal.length&&!conflict&&!approach)return null;return {id:'sleep',score:42+a.needs.sleepNeed*.55+Math.max(-8,bias*.55)+Math.max(0,a.needs.fatigue-65)*.15,why:[`睡眠需求 ${Math.round(a.needs.sleepNeed)}`,`${circadianPatternName(p.circadianPattern)}節律與目前時段共同影響睡眠傾向`]};}
@@ -490,7 +525,7 @@
       case'groom':{const residue=Object.values(a?.contacts?.paws||{}).reduce((sum,value)=>sum+(Number(value)||0),0);add('need','groomingNeed',n.groomingNeed||0);if(residue>.001)add('body','pawResidue',residue,{role:'trigger'});break;}
       case'wander':if(a?.kind==='cat')add('trait','curious',T.value(a,'curious'));break;
       case'restockContainer':{const job=option?.job||option;add('environment','resourceLow',job?.urgency??null,{role:'trigger',destinationId:job?.destinationId||option?.destinationId||null,resource:job?.resource||option?.resource||null});break;}
-      case'externalSupply':add('environment','supplyLow',Math.max(0,(state.supply?.trigger||0)-foodStock()),{role:'trigger',resource:option?.resource||null,threshold:state.supply?.trigger||0,currentStock:foodStock()});add('need','fatigue',n.fatigue||0,{role:'modifier'});add('need','sleepNeed',n.sleepNeed||0,{role:'modifier'});break;
+      case'externalSupply':if(option.mode==='physicalIngredient'){add('need','hunger',n.hunger||0);add('need','fatigue',n.fatigue||0,{role:'modifier'});break;}add('environment','supplyLow',Math.max(0,(state.supply?.trigger||0)-foodStock()),{role:'trigger',resource:option?.resource||null,threshold:state.supply?.trigger||0,currentStock:foodStock()});add('need','fatigue',n.fatigue||0,{role:'modifier'});add('need','sleepNeed',n.sleepNeed||0,{role:'modifier'});break;
     }
     return out;
   }
@@ -511,7 +546,7 @@
     return {...option,decisionContributors:[...(option.decisionContributors||decisionContributorsForAction(a,option.id,option)),contribution.contributor],score:Math.max(0,option.score+delta)};
   }
 
-  function options(a){const o=[],cleanup=localCleanFloorOpportunity(a);if(a.kind==='human'){if(canSatisfyHunger(a))o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','目前有可實際完成的進食方案']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴','目前有可實際完成的取水與飲用方案']});if(canDrinkResource(a,'alcohol'))o.push({id:'drinkAlcohol',score:baseUtilityForAction(a,'drinkAlcohol'),why:['口渴與飲酒偏好','目前有可實際完成的飲酒方案']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，不會清除睡眠需求']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(nearestAgent(a,'human',{allowSleeping:false}))o.push({id:'talk',score:baseUtilityForAction(a,'talk'),why:['社交需求','普通聊天只會選擇清醒的人']});const animal=nearestPettableAnimal(a);if(animal)o.push({id:'petAnimal',targetAgent:animal.id,score:baseUtilityForAction(a,'petAnimal'),why:['對動物的親和度','睡著的動物仍可被輕摸，但不保證醒來或回應']});if(cleanup)o.push({id:'cleanFloor',targetTile:cleanup.targetTile,score:baseUtilityForAction(a,'cleanFloor'),why:['腳下地面潮濕','降低滑倒與沾濕風險']});const job=restockJobs(a)[0];if(job)o.push({id:'restockContainer',job,score:job.score,why:[`${endpointName(job.destinationId)}的${resourceName(job.resource)}低於補充門檻`,'依容器 restock policy 尋找來源與物流容器']});const supplyDest=externalSupplyDestination(),resource=supplyDest?.preferredResource||'food',carrier=supplyDest?logisticsContainers(resource,a)[0]:null;if(foodStock()<state.supply.trigger&&!activeSupplyActor()&&supplyDest&&carrier&&worldExitFor(a)&&a.needs.fatigue<74&&a.needs.sleepNeed<82&&a.needs.thirst<82&&a.needs.hunger<82)o.push({id:'externalSupply',destinationId:supplyDest.id,resource,carrierId:carrier.id,score:58+(state.supply.trigger-foodStock())*.5-a.needs.fatigue*.18-a.needs.sleepNeed*.12,why:['食物總庫存低於補給門檻','會先拿可用物流容器再外出補給']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,14),why:['沒有更迫切的需求時會閒晃']});}else{if(canSatisfyHunger(a))o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','有可接近並能直接吃的食物']});o.push({id:'groom',score:baseUtilityForAction(a,'groom'),why:['理毛需求','腳掌異物會提高舔毛意願']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，可選沙發或安全乾燥地面']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(isAnimalAgent(a)&&a.needs.social>14&&nearestAgent(a,'human'))o.push({id:'seekHuman',score:baseUtilityForAction(a,'seekHuman'),why:['社交需求','動物可以靠近睡著的人；聲音與碰觸只形成喚醒刺激，不保證對方醒來']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,16),why:['探索傾向']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴']});}o.push(...providerDecisionOptions(a));return o.map(x=>applyLearnedHabitDecisionContribution(a,x)).map(x=>applyStandingResponsibilityDecisionContribution(a,x)).sort((a,b)=>b.score-a.score);}
+  function options(a){const o=[],cleanup=localCleanFloorOpportunity(a);if(a.kind==='human'){if(canSatisfyHunger(a))o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','目前有可實際完成的進食方案']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴','目前有可實際完成的取水與飲用方案']});if(canDrinkResource(a,'alcohol'))o.push({id:'drinkAlcohol',score:baseUtilityForAction(a,'drinkAlcohol'),why:['口渴與飲酒偏好','目前有可實際完成的飲酒方案']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，不會清除睡眠需求']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(nearestAgent(a,'human',{allowSleeping:false}))o.push({id:'talk',score:baseUtilityForAction(a,'talk'),why:['社交需求','普通聊天只會選擇清醒的人']});const animal=nearestPettableAnimal(a);if(animal)o.push({id:'petAnimal',targetAgent:animal.id,score:baseUtilityForAction(a,'petAnimal'),why:['對動物的親和度','睡著的動物仍可被輕摸，但不保證醒來或回應']});if(cleanup)o.push({id:'cleanFloor',targetTile:cleanup.targetTile,score:baseUtilityForAction(a,'cleanFloor'),why:['腳下地面潮濕','降低滑倒與沾濕風險']});const job=restockJobs(a)[0];if(job)o.push({id:'restockContainer',job,score:job.score,why:[`${endpointName(job.destinationId)}的${resourceName(job.resource)}低於補充門檻`,'依容器 restock policy 尋找來源與物流容器']});const supplyDest=externalSupplyDestination(),resource=supplyDest?.preferredResource||'food',carrier=supplyDest?logisticsContainers(resource,a)[0]:null;if(foodStock()<state.supply.trigger&&!activeSupplyActor()&&supplyDest&&carrier&&worldExitFor(a)&&a.needs.fatigue<74&&a.needs.sleepNeed<82&&a.needs.thirst<82&&a.needs.hunger<82)o.push({id:'externalSupply',destinationId:supplyDest.id,resource,carrierId:carrier.id,score:58+(state.supply.trigger-foodStock())*.5-a.needs.fatigue*.18-a.needs.sleepNeed*.12,why:['食物總庫存低於補給門檻','會先拿可用物流容器再外出補給']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,14),why:['沒有更迫切的需求時會閒晃']});}else{if(canSatisfyHunger(a))o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','有可接近並能直接吃的食物']});o.push({id:'groom',score:baseUtilityForAction(a,'groom'),why:['理毛需求','腳掌異物會提高舔毛意願']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，可選沙發或安全乾燥地面']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(isAnimalAgent(a)&&a.needs.social>14&&nearestAgent(a,'human'))o.push({id:'seekHuman',score:baseUtilityForAction(a,'seekHuman'),why:['社交需求','動物可以靠近睡著的人；聲音與碰觸只形成喚醒刺激，不保證對方醒來']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,16),why:['探索傾向']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴']});}o.push(...providerDecisionOptions(a,o));return o.map(x=>applyLearnedHabitDecisionContribution(a,x)).map(x=>applyStandingResponsibilityDecisionContribution(a,x)).sort((a,b)=>b.score-a.score);}
   function choose(a){const os=options(a),pick=os[0];state.thoughts[a.id]={options:os,pick,tick:state.tick};return pick;}
 
   function randomFloorTile(a){const tiles=Object.values(state.map.tiles).filter(t=>SP.walkable(state,t)),costs=SP.traversalCosts(state,a,tiles),eligible=tiles.filter((t,i)=>Number.isFinite(costs[i])&&costs[i]>0);if(!eligible.length)return null;return eligible[Math.floor(rand(0,eligible.length))];}
@@ -530,6 +565,11 @@
       case'cleanFloor':{const local=localCleanFloorOpportunity(a);action=local&&(!choice.targetTile||SP.nodeSame(state,choice.targetTile,local.targetTile))?{...base,phase:'move',targetTile:local.targetTile,observedTick:local.observedTick}:null;break;}
       case'groom':action={...base,phase:'groom'};break;
 
+      case'inspectContainer':{
+        const target=window.SimEngine.containerInspectionTarget?.(state,a,choice.sourceId);
+        if(target&&choice.observedTick===state.tick)action={...base,phase:'approach',sourceId:target.id,containerKind:target.kind};
+        break;
+      }
       case'transferContainedObjects':{
         const source=state.objects?.[choice.sourceId],target=SP.objectContainerTarget(state,choice.destinationId);
         const holder=source&&holderOf(source.id),affordance=target?.kind==='object'?'receive':'default';
@@ -584,12 +624,15 @@
           if(choice.resource!==undefined||choice.destinationId!==undefined)throw new Error('Physical Ingredient Supply cannot use Resource cargo or Resource destination.');
           if(choice.unitLimit!==undefined&&(!Number.isSafeInteger(choice.unitLimit)||choice.unitLimit<1))throw new Error('Physical Ingredient Supply unitLimit must be a positive integer.');
           const source=state.offMapIngredientSources?.[choice.sourceId],exit=source&&SP.getExit?.(state,source.exitId),carrier=state.objects?.[choice.carrierId];
-          if(source&&source.availableUnits>0&&exit&&SP.exitStructurallyAvailable?.(state,exit)
+          const autonomous=choice.autonomous===true;
+          const accepted=autonomous?window.SimEngine.validatePhysicalReplenishmentChoice?.(state,a,choice):null;
+          if(autonomous&&!accepted)break;
+          if(source&&(autonomous||source.availableUnits>0)&&exit&&SP.exitStructurallyAvailable?.(state,exit)
             &&carrier?.portable===true&&carrier.objectContainment===true&&carrier.resourceContainer!==true
-            &&O.canHoldObject(state,a,carrier)&&S.storageStatus(state,carrier.id).withinCapacity){
+            &&O.canHoldObject(state,a,carrier)&&(autonomous||S.storageStatus(state,carrier.id).withinCapacity)){
             action={...base,mode:'physicalIngredient',phase:'toCarrier',sourceId:source.id,exitId:exit.id,
               carrierId:carrier.id,unitLimit:choice.unitLimit??null,workLeft:source.workTicksPerUnit,
-              acquiredIds:[],lastAcquisitionEventId:null,exitEventId:null};
+              acquiredIds:[],lastAcquisitionEventId:null,exitEventId:null,...(autonomous?{autonomous:true,decisionObservationEventIds:accepted.decisionContributors.filter(x=>x.key==='containerFoodShortage'&&x.sourceEventId).map(x=>x.sourceEventId)}:{})};
           }
           break;
         }
@@ -738,10 +781,13 @@
       p.wait=0;
       const originalMealId=source.id,originEventId=source.servedByEventId||source.producedByEventId;
       const newMealId='served:'+source.id+':'+state.tick+':'+a.id;
+      const originalContainerId=source.containedBy||null;
       const result=F.serveMeal(state,originalMealId,p.container,p.targetMassGrams,newMealId);
       releaseReservation('object:'+originalMealId,a);
       if(sourcePot)releaseReservation('object:'+sourcePot.id,a);
       if(!result.served){abortAction(a,'盛餐條件已失效：'+result.reason);return;}
+      if(originalContainerId)rememberOwnTransfer(a,originalMealId,originalContainerId,result.full?null:originalContainerId);
+      rememberOwnTransfer(a,result.servedMealId,null,p.container);
       const e=addEvent(a.name+'將'+result.actualGrams+' 公克餐點盛入'+endpointName(p.container)+'。','good',
         [p.mealStartEventId,originEventId].filter(Boolean),{
           actor:a.id,action:'eat',phase:'serveMeal',foodKind:'meal',
@@ -843,6 +889,7 @@
       if(remainingTarget<=0){finishAction(a,{dropHeld:false});return;}
       const result=F.consumeMeal(state,meal.id,Math.min(F.INTAKE_GRAMS_PER_TICK,remainingTarget));
       if(result.actualIntakeGrams<=0){abortAction(a,'沒有實際攝取餐點',{dropHeld:false});return;}
+      if(meal.containedBy)rememberOwnTransfer(a,meal.id,meal.containedBy,result.retired?null:meal.containedBy);
       const firstIntake=p.consumedMassGrams===0;
       p.consumedMassGrams+=result.actualIntakeGrams;
       const beforeHunger=a.needs.hunger;
@@ -960,6 +1007,10 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   }
   function stepWander(a,p){if(!p.targetTile){finishAction(a,{dropHeld:false});return;}if(moveToExact(a,p.targetTile,'閒晃'))finishAction(a,{dropHeld:false});}
 
+  function physicalSupplyNeedsTooHigh(a){
+    const needs=a.needs||{};
+    return needs.fatigue>88||needs.sleepNeed>96||needs.thirst>94||needs.hunger>94;
+  }
   function stepPhysicalIngredientSupply(a,p){
     const source=state.offMapIngredientSources?.[p.sourceId],exit=SP.getExit?.(state,p.exitId),carrier=state.objects?.[p.carrierId];
     if(!source||source.id!==p.sourceId||source.exitId!==p.exitId||!exit||!carrier||carrier.portable!==true
@@ -969,6 +1020,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       throw new Error('Unknown Physical Ingredient Supply phase: '+String(p.phase));
     if(a.offMap!==['work','return'].includes(p.phase))
       throw new Error('Physical Ingredient Supply off-map/phase mismatch.');
+    // Autonomous supply is optional work, not an obligation to leave after
+    // the decision. Reuse the existing R3 physical work limit before departure.
+    // Never abort off-map through the indoor release lifecycle.
+    if(p.autonomous&&!a.offMap&&physicalSupplyNeedsTooHigh(a)){
+      abortAction(a,'身體狀況已不適合外出取得食材');return;
+    }
     if(!a.offMap&&!SP.exitStructurallyAvailable?.(state,exit)){
       abortAction(a,'外出食材供應出口暫時不可使用');return;
     }
@@ -983,6 +1040,18 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       p.phase='takeCarrier';return;
     }
     if(p.phase==='takeCarrier'){
+      if(p.autonomous){
+        const observed=inspectAndRemember(a,carrier.id);
+        if(!observed){abortAction(a,'無法合法檢視搬運容器');return;}
+        if(observed.objectIds.some(id=>I.hasIngredient(state.objects[id])||F.hasMeal(state.objects[id]))){
+          abortAction(a,'已在搬運容器發現食物',{dropHeld:false});return;
+        }
+        let sampleId='inspection-sample';while(Object.prototype.hasOwnProperty.call(state.objects,sampleId))sampleId+=':';
+        const sample=I.createIngredientObject({id:sampleId,typeId:source.ingredientTypeId,containedBy:carrier.id});
+        if(!S.storageLegality({...state,objects:{...state.objects,[sampleId]:sample}},carrier.id,sampleId)){
+          abortAction(a,'已檢視的搬運容器沒有足夠容量',{dropHeld:false});return;
+        }
+      }
       if(!holdObject(a,carrier.id)){abortAction(a,'無法合法拿起實體搬運籃');return;}
       releaseReservation('object:'+carrier.id,a);
       p.phase='toExit';
@@ -996,14 +1065,13 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(p.phase==='exit'){
       a.offMap=true;standUp(a);p.phase='work';
-      p.exitEventId=addEvent(a.name+'帶著'+carrier.name+'離開場景尋找實體食材。','normal',[],{
+      p.exitEventId=addEvent(a.name+'帶著'+carrier.name+'離開場景尋找實體食材。','normal',p.decisionObservationEventIds||[],{
         actor:a.id,action:'physicalIngredientSupplyExit',carrier:carrier.id,sourceId:source.id,exitId:exit.id});
       return;
     }
     if(p.phase==='work'){
-      const needs=a.needs||{};
-      if(needs.fatigue>88||needs.sleepNeed>96||needs.thirst>94||needs.hunger>94
-        ||source.availableUnits===0||(p.unitLimit!==null&&p.acquiredIds.length>=p.unitLimit)){
+      if(source.availableUnits===0){rememberSourceExhausted(a,p);p.phase='return';return;}
+      if(physicalSupplyNeedsTooHigh(a)||(p.unitLimit!==null&&p.acquiredIds.length>=p.unitLimit)){
         p.phase='return';return;
       }
       if(!Number.isSafeInteger(source.availableUnits)||source.availableUnits<0
@@ -1032,12 +1100,18 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
           actor:a.id,action:'physicalIngredientAcquired',sourceId:source.id,ingredientId:id,
           carrier:carrier.id,objectId:id,amountGrams:I.massGrams(candidate),
           sourceRemainingUnits:source.availableUnits,entities:['object:'+id,'object:'+carrier.id]});
+      rememberOwnTransfer(a,id,null,carrier.id);
+      containerKnowledge(a)?.recordSourceExperience(state,a,source.id,'acquired',p.lastAcquisitionEventId);
+      if(source.availableUnits===0)rememberSourceExhausted(a,p);
       return;
     }
     // Reentry waits for the same exit to reopen; it cannot teleport a carried basket.
     if(!SP.exitStructurallyAvailable?.(state,exit))return;
     a.offMap=false;a.position={...exit.access};
     const acquiredIds=[...p.acquiredIds],causeIds=[p.lastAcquisitionEventId||p.exitEventId].filter(Boolean);
+    if(p.autonomous){
+      if(!inspectAndRemember(a,carrier.id))for(const id of acquiredIds)rememberOwnTransfer(a,id,null,carrier.id);
+    }
     finishAction(a); // canonical nearby release retains the sole containedBy relation
     addEvent(a.name+'帶著'+carrier.name+'及'+acquiredIds.length+'件實體食材返回場景。','good',causeIds,{
       actor:a.id,action:'physicalIngredientSupplyReturn',sourceId:source.id,exitId:exit.id,
@@ -1090,7 +1164,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       const held=p.phase==='inspectHeld';
       if(held&&a.held!==source.id){abortAction(a,'無法持籃檢視',{dropHeld:false});return;}
       if(!held&&!moveToInteraction(a,{kind:'object',id:source.id},'接觸已放下的容器','pickup'))return;
-      const observed=inspectContainedObjects(a,source.id);
+      const observed=inspectAndRemember(a,source.id);
       if(!observed){abortAction(a,'無法在合法位置檢視容器內容');return;}
       p.observedIds=[...observed.objectIds];p.nextIndex=0;
       p.phase=held?'transferHeld':'takePlaced';
@@ -1328,7 +1402,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(a.held){abortAction(a,'取料前必須有空手',{dropHeld:false});return;}
       if(!keys.every(key=>reserve(key,a))){abortAction(a,'無法預約取料位置及設備',{dropHeld:false});return;}
       if(!moveToInteraction(a,{kind:'furniture',id:pantry.id},'前往固定收納處檢視','default'))return;
-      const observed=inspectContainedObjects(a,pantry.id);
+      const observed=inspectAndRemember(a,pantry.id);
       const ingredient=observed?.objectIds.map(id=>state.objects[id]).find(item=>(p.phase!=='returnForIngredient'||item?.id===p.ingredientId)&&window.SimEngine.stagingIngredientEligible(state,a,item,pantry.id,station.id,pot.id,prep.id));
       if(!ingredient){abortAction(a,'收納處沒有已檢視且可合法料理的食材',{dropHeld:false});return;}
       if(p.phase==='toStorage'&&(!atWorkspaceSupport(a,prep.id)||!SP.supportPlacementCells(state,ingredient,prep.id).length)){
@@ -1454,6 +1528,8 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!result.completed){
         abortAction(a,'料理完成時材料重驗失敗：'+result.reason,{dropHeld:false});return;
       }
+      rememberOwnTransfer(a,p.ingredientId,p.potId,null);
+      rememberOwnTransfer(a,result.mealId,null,p.potId);
       finishAction(a,{dropHeld:false});return;
     }
     abortAction(a,'未知料理階段',{dropHeld:a.held===p.ingredientId});
@@ -1471,18 +1547,28 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     setLocomotionState(a,'walk','transition');
     return true;
   }
-  function stepAction(a){const p=a.action;if(!p)return;if(recoverPostPickupPosture(a,p))return;if(locomotionRuntime())clearLocomotionState(a);switch(p.kind){case'eat':stepEat(a,p);break;case'drinkWater':case'drinkAlcohol':stepDrink(a,p);break;case'rest':stepRest(a,p);break;case'sleep':stepSleep(a,p);break;case'talk':case'petAnimal':case'seekHuman':stepSocial(a,p);break;case'carryAgent':stepCarryAgent(a,p);break;case'restockContainer':stepRestock(a,p);break;case'cleanFloor':stepClean(a,p);break;case'groom':stepGroom(a,p);break;case'read':stepRead(a,p);break;case'cookMeal':stepCookMeal(a,p);break;case'putAwayObject':stepPutAwayObject(a,p);break;case'transferContainedObjects':stepTransferContainedObjects(a,p);break;case'wander':stepWander(a,p);break;case'externalSupply':stepExternalSupply(a,p);break;default:finishAction(a);}}
+  function stepInspectContainer(a,p){
+    const target=SP.objectContainerTarget(state,p.sourceId);
+    if(!target||target.kind!==p.containerKind||target.entity.objectContainment!==true||a.offMap||a.held
+      ||(target.kind==='object'&&holderOf(target.id))){
+      abortAction(a,'檢視目標或接觸條件失效',{dropHeld:false});return;
+    }
+    if(!moveToInteraction(a,{kind:target.kind,id:target.id},'前往檢視容器',target.kind==='object'?'pickup':'default'))return;
+    if(!inspectAndRemember(a,target.id)){abortAction(a,'無法合法檢視容器',{dropHeld:false});return;}
+    finishAction(a,{dropHeld:false});
+  }
+  function stepAction(a){const p=a.action;if(!p)return;if(recoverPostPickupPosture(a,p))return;if(locomotionRuntime())clearLocomotionState(a);switch(p.kind){case'eat':stepEat(a,p);break;case'drinkWater':case'drinkAlcohol':stepDrink(a,p);break;case'rest':stepRest(a,p);break;case'sleep':stepSleep(a,p);break;case'talk':case'petAnimal':case'seekHuman':stepSocial(a,p);break;case'carryAgent':stepCarryAgent(a,p);break;case'restockContainer':stepRestock(a,p);break;case'cleanFloor':stepClean(a,p);break;case'groom':stepGroom(a,p);break;case'read':stepRead(a,p);break;case'cookMeal':stepCookMeal(a,p);break;case'putAwayObject':stepPutAwayObject(a,p);break;case'inspectContainer':stepInspectContainer(a,p);break;case'transferContainedObjects':stepTransferContainedObjects(a,p);break;case'wander':stepWander(a,p);break;case'externalSupply':stepExternalSupply(a,p);break;default:finishAction(a);}}
   function needDrift(){for(const a of Object.values(state.agents)){const sleeping=isSleeping(a),metabolic=sleeping?.12:1,socialNeedGain=.75+T.value(a,'social')*.5;a.needs.hunger=clamp(a.needs.hunger+rand(.15,.55)*metabolic);a.needs.thirst=clamp(a.needs.thirst+rand(.25,.75)*metabolic);if(!sleeping){a.needs.fatigue=clamp(a.needs.fatigue+rand(.005,.02));a.needs.sleepNeed=clamp(a.needs.sleepNeed+sleepProfile(a).sleepNeedGainPerTick);a.needs.social=clamp(a.needs.social+rand(.05,.3)*socialNeedGain);}else a.needs.social=clamp(a.needs.social+rand(.05,.3)*.12*socialNeedGain);if(a.kind==='cat')a.needs.groomingNeed=clamp(a.needs.groomingNeed+rand(.08,.28)*metabolic);a.status.intoxication=clamp(a.status.intoxication-rand(.05,.18));}}
   function decayNoise(){state.noiseEvents=state.noiseEvents.map(n=>({...n,ttl:n.ttl-1})).filter(n=>n.ttl>0);}
   function dayRollover(){if(state.minute<1440)return;state.minute-=1440;state.day++;for(const a of Object.values(state.agents))a.metrics.exertionToday=0;}
   function tick(){coreTickDepth++;try{state.tick++;state.minute+=2;dayRollover();decayNoise();needDrift();const A=agentCarryRuntime();for(const a of shuffle(Object.values(state.agents))){if(A?.isCarried?.(state,a))continue;if(a.offMap&&a.action?.kind!=='externalSupply')continue;if(!a.action){if(A?.relationForCarrier?.(state,a))continue;const c=choose(a);if(c)startAction(a,c);continue;}stepAction(a);}return state;}finally{coreTickDepth--;}}
 
-  function actionLabel(a){const extension=resolveActionLabel(a);if(extension)return extension;const p=a.action;if(!p)return'目前沒有進行中的行動';const motion=a.locomotion?.phase&&a.locomotion.phase!=='idle'?(a.locomotion.phase==='transition'?(a.locomotion.mode==='walk'?'・起身準備步行':`・切換為${locomotionRuntime()?.modeLabel?.(a.locomotion.mode)||a.locomotion.mode}姿勢`):`・${locomotionRuntime()?.modeLabel?.(a.locomotion.mode)||a.locomotion.mode}中`):'';const moveTarget=(p.spatialGoal?`・目標 (${p.spatialGoal.x},${p.spatialGoal.y})`:'')+motion;switch(p.kind){case'eat':{if(p.phase==='toMeal')return '吃東西・前往'+endpointName(p.foodSource)+moveTarget;if(p.phase==='eatingMeal')return '吃東西・'+endpointName(p.foodSource)+'・逐步進食中';if(p.phase==='toMealSeat')return '吃東西・前往可接觸餐點的座位'+moveTarget;if(p.phase==='sitMeal')return '吃東西・準備坐下用餐';const plate=p.container?endpointName(p.container):'餐盤';if(['toMealDish','takeMealDish'].includes(p.phase))return`吃東西・去拿盛餐餐盤${moveTarget}`;if(['toMealServe','serveMeal'].includes(p.phase))return`吃東西・將餐點盛入餐盤${moveTarget}`;if(p.phase==='toMealDining')return`吃東西・端著餐點前往用餐位置${moveTarget}`;if(p.phase==='placeMealDish')return`吃東西・尋找合法餐盤放置位置${moveTarget}`;if(p.phase==='toDish'||p.phase==='takeDish')return`吃東西・去拿${plate}${moveTarget}`;if(p.phase==='toFood'||p.phase==='serve')return`吃東西・用${plate}盛食物${moveTarget}`;if(p.phase==='chooseSeat')return`吃東西・端著${plate}找座位`;if(p.phase==='toSeat'||p.phase==='sit')return`吃東西・端著${plate}前往座位${moveTarget}`;if(p.phase==='standEat')return`吃東西・準備站著吃`;if(p.phase==='eatingPlate')return`吃東西・${plate}・進食中`;if(p.phase==='toDirectFood')return`吃東西・前往${p.foodSource?endpointName(p.foodSource):'食物'}${moveTarget}`;if(p.phase==='claimDirect'||p.phase==='eatingDirect')return`吃東西・${p.foodSource?endpointName(p.foodSource):'食物'}・進食中`;return`吃東西${moveTarget}`;}case'drinkWater':case'drinkAlcohol':return `${ZH[p.kind]}・${p.phase==='toVessel'?'去拿容器':p.phase==='toSource'?'前往來源':p.phase==='fill'?'裝取中':p.phase==='drink'?'飲用中':p.phase==='move'?'前往飲用來源':'準備中'}${p.container?`・${endpointName(p.container)}`:''}${moveTarget}`;case'rest':return p.phase==='resting'?`休息・${a.posture.kind==='sitting'?'坐著':a.posture.kind==='lying'?'躺／蜷著':'站著'}`:p.restTarget?`休息・前往${p.restTarget.kind==='slot'?targetLabel({kind:'slot',id:p.restTarget.id}):'休息位置'}`:'休息・尋找位置';case'sleep':return p.phase==='sleeping'?`睡眠・${p.sleepTarget?targetLabel({kind:'slot',id:p.sleepTarget.id}):'睡眠位置'}・熟睡中`:p.sleepTarget?`睡眠・前往${targetLabel({kind:'slot',id:p.sleepTarget.id})}${moveTarget}`:'睡眠・尋找位置';case'talk':return`找人聊天・${state.agents[p.targetAgent]?.name||''}${moveTarget}`;case'petAnimal':return`摸${state.agents[p.targetAgent]?.name||'動物'}${moveTarget}`;case'seekHuman':return`找人撒嬌${moveTarget}`;case'carryAgent':return p.phase==='recoveryBlocked'?`搬移${state.agents[p.targetAgent]?.name||'角色'}・安全放置受阻，持續抱持等待`:`搬移${state.agents[p.targetAgent]?.name||'角色'}・${p.recoveryMode?'安全 recovery・':''}${p.phase}${moveTarget}`;case'cleanFloor':return`清理地面${moveTarget}`;case'groom':return'舔毛清潔';case'wander':return`閒晃${moveTarget}`;case'restockContainer':return`補充資源・${endpointName(p.destinationId)}・${resourceName(p.resource)}・${p.carrierId?`${endpointName(p.carrierId)}・`:''}${p.phase}${moveTarget}`;case'externalSupply':return`${p.mode==='physicalIngredient'?'外出取得實體食材':'外出補給'}・${p.carrierId?endpointName(p.carrierId)+'・':''}${p.phase}${moveTarget}`;default:return ZH[p.kind]||p.kind;}}
+  function actionLabel(a){const extension=resolveActionLabel(a);if(extension)return extension;const p=a.action;if(!p)return'目前沒有進行中的行動';const motion=a.locomotion?.phase&&a.locomotion.phase!=='idle'?(a.locomotion.phase==='transition'?(a.locomotion.mode==='walk'?'・起身準備步行':`・切換為${locomotionRuntime()?.modeLabel?.(a.locomotion.mode)||a.locomotion.mode}姿勢`):`・${locomotionRuntime()?.modeLabel?.(a.locomotion.mode)||a.locomotion.mode}中`):'';const moveTarget=(p.spatialGoal?`・目標 (${p.spatialGoal.x},${p.spatialGoal.y})`:'')+motion;switch(p.kind){case'eat':{if(p.phase==='toMeal')return '吃東西・前往'+endpointName(p.foodSource)+moveTarget;if(p.phase==='eatingMeal')return '吃東西・'+endpointName(p.foodSource)+'・逐步進食中';if(p.phase==='toMealSeat')return '吃東西・前往可接觸餐點的座位'+moveTarget;if(p.phase==='sitMeal')return '吃東西・準備坐下用餐';const plate=p.container?endpointName(p.container):'餐盤';if(['toMealDish','takeMealDish'].includes(p.phase))return`吃東西・去拿盛餐餐盤${moveTarget}`;if(['toMealServe','serveMeal'].includes(p.phase))return`吃東西・將餐點盛入餐盤${moveTarget}`;if(p.phase==='toMealDining')return`吃東西・端著餐點前往用餐位置${moveTarget}`;if(p.phase==='placeMealDish')return`吃東西・尋找合法餐盤放置位置${moveTarget}`;if(p.phase==='toDish'||p.phase==='takeDish')return`吃東西・去拿${plate}${moveTarget}`;if(p.phase==='toFood'||p.phase==='serve')return`吃東西・用${plate}盛食物${moveTarget}`;if(p.phase==='chooseSeat')return`吃東西・端著${plate}找座位`;if(p.phase==='toSeat'||p.phase==='sit')return`吃東西・端著${plate}前往座位${moveTarget}`;if(p.phase==='standEat')return`吃東西・準備站著吃`;if(p.phase==='eatingPlate')return`吃東西・${plate}・進食中`;if(p.phase==='toDirectFood')return`吃東西・前往${p.foodSource?endpointName(p.foodSource):'食物'}${moveTarget}`;if(p.phase==='claimDirect'||p.phase==='eatingDirect')return`吃東西・${p.foodSource?endpointName(p.foodSource):'食物'}・進食中`;return`吃東西${moveTarget}`;}case'drinkWater':case'drinkAlcohol':return `${ZH[p.kind]}・${p.phase==='toVessel'?'去拿容器':p.phase==='toSource'?'前往來源':p.phase==='fill'?'裝取中':p.phase==='drink'?'飲用中':p.phase==='move'?'前往飲用來源':'準備中'}${p.container?`・${endpointName(p.container)}`:''}${moveTarget}`;case'rest':return p.phase==='resting'?`休息・${a.posture.kind==='sitting'?'坐著':a.posture.kind==='lying'?'躺／蜷著':'站著'}`:p.restTarget?`休息・前往${p.restTarget.kind==='slot'?targetLabel({kind:'slot',id:p.restTarget.id}):'休息位置'}`:'休息・尋找位置';case'sleep':return p.phase==='sleeping'?`睡眠・${p.sleepTarget?targetLabel({kind:'slot',id:p.sleepTarget.id}):'睡眠位置'}・熟睡中`:p.sleepTarget?`睡眠・前往${targetLabel({kind:'slot',id:p.sleepTarget.id})}${moveTarget}`:'睡眠・尋找位置';case'talk':return`找人聊天・${state.agents[p.targetAgent]?.name||''}${moveTarget}`;case'petAnimal':return`摸${state.agents[p.targetAgent]?.name||'動物'}${moveTarget}`;case'seekHuman':return`找人撒嬌${moveTarget}`;case'carryAgent':return p.phase==='recoveryBlocked'?`搬移${state.agents[p.targetAgent]?.name||'角色'}・安全放置受阻，持續抱持等待`:`搬移${state.agents[p.targetAgent]?.name||'角色'}・${p.recoveryMode?'安全 recovery・':''}${p.phase}${moveTarget}`;case'cleanFloor':return`清理地面${moveTarget}`;case'groom':return'舔毛清潔';case'wander':return`閒晃${moveTarget}`;case'restockContainer':return`補充資源・${endpointName(p.destinationId)}・${resourceName(p.resource)}・${p.carrierId?`${endpointName(p.carrierId)}・`:''}${p.phase}${moveTarget}`;case'inspectContainer':return'檢視容器・'+(state.furniture[p.sourceId]?.name||endpointName(p.sourceId))+moveTarget;case'externalSupply':return`${p.mode==='physicalIngredient'?'外出取得實體食材':'外出補給'}・${p.carrierId?endpointName(p.carrierId)+'・':''}${p.phase}${moveTarget}`;default:return ZH[p.kind]||p.kind;}}
   function phaseLabel(p){return p?.phase||'';}
   function getEntity(type,id){if(type==='agent')return state.agents[id];if(type==='object')return state.objects[id];if(type==='source')return state.sources[id];if(type==='furniture')return state.furniture[id];if(type==='room')return state.map.rooms[id];return null;}
   function causeTree(id,depth=0,seen=new Set()){if(!id||seen.has(id)||depth>8)return'';seen.add(id);const e=state.causes[id];if(!e)return'';const line=`${'  '.repeat(depth)}${e.time} ${e.text}`,kids=(e.causeIds||[]).map(c=>causeTree(c,depth+1,seen)).filter(Boolean);return [line,...kids].join('\n');}
   function supplyStatus(){const worker=activeSupplyActor();return {stock:foodStock(),trigger:state.supply.trigger,workerId:worker?.id||null,workerName:worker?.name||null,trips:state.supply.trips,totalProduced:state.supply.totalProduced};}
   function reset(seed=DEFAULT_SEED){eventSeq=0;const normalizedSeed=normalizeSeed(seed);state=resetStateSource.createState(normalizedSeed);addEvent(`${VERSION} 初始化：活動疲勞、睡眠需求、物種節律、睡眠中互動刺激、物流容器與 Interaction Geometry 使用單一 core state。`,'system',[],{seed:state.seed});return state;}
 
-  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
+  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
 })();

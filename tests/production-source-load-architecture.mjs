@@ -250,6 +250,8 @@ assert.equal(C.VERSION,'11.31.0-crowding-8-direction');
 assert.equal(W.AFFECT_SCHEMA_VERSION,'11.35.0-affect-responder-bias');
 assert.equal(W.RELATIONSHIP_SCHEMA_VERSION,'11.15.2-relationship-responder-bias');
 assert.equal(W.MEMORY_SCHEMA_VERSION,'11.42.0-usage-preference-sleep');
+assert.equal(W.CONTAINER_KNOWLEDGE_VERSION,globalThis.SimContainerKnowledge.VERSION);
+assert.equal(E.PHYSICAL_REPLENISHMENT_VERSION,'physical-replenishment-v1');
 assert.equal(W.DELIBERATION_SCHEMA_VERSION,'11.48.1-sleep-perception-approach','Deliberation own generation must not fake-bump for Standing Responsibility');
 assert.equal(E.DECISION_EVIDENCE_SCHEMA_VERSION,'11.48.1-sleep-perception-approach','Decision Evidence own generation must not fake-bump for Standing Responsibility');
 assert.equal(E.SLEEP_SLOT_CONFLICT_VERSION,'11.57.0-sleep-animal-resolution','Sleep Slot Conflict must version the Animal self-displacement + outcome-based repeat-wake contract');

@@ -3,13 +3,21 @@
   if(!W.registerInitialStateInitializer)throw new Error('systems/memory/state.js requires world.js initial-state pipeline.');
 
   const MEMORY_VERSION='11.42.0-usage-preference-sleep';
-  W.registerInitialStateInitializer('memory.schema',(st)=>{
-    for(const a of Object.values(st.agents||{}))a.usageHabits={};
+  W.registerInitialStateInitializer('memory.schema',(st,{authoring}={})=>{
+    for(const a of Object.values(st.agents||{})){
+      a.usageHabits={};
+      a.containerObservations=[];
+      a.knownOffMapIngredientSourceIds=[...(authoring?.residents?.[a.id]?.initial?.knownOffMapIngredientSourceIds||[])];
+      a.offMapIngredientExperiences=[];
+    }
     return st;
   },600);
   W.MEMORY_SCHEMA_VERSION=MEMORY_VERSION;
   W.MAX_EPISODIC_MEMORIES=64;
   W.EPISODIC_OBSERVATION_RANGE=4;
+
+  W.CONTAINER_KNOWLEDGE_VERSION='container-knowledge-v1';
+  W.CONTAINER_KNOWLEDGE_FRESH_TICKS=32;
 
   const RETENTION_VERSION='11.13.3-memory-salience-pruning';
   W.registerInitialStateInitializer('memoryRetention.schema',(st)=>{

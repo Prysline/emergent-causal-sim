@@ -33,6 +33,22 @@
         add('offmap_ingredient_source_invalid','場景外食材來源缺少合法身份、出口、存量或 serial。',{sourceId:id});
     }
     for(const a of Object.values(st.agents||{})){
+      if(a.containerObservations!==undefined||a.knownOffMapIngredientSourceIds!==undefined||a.offMapIngredientExperiences!==undefined){
+        const records=a.containerObservations,known=a.knownOffMapIngredientSourceIds,experiences=a.offMapIngredientExperiences;
+        const validTick=t=>Number.isSafeInteger(t)&&t>=0&&t<=st.tick;
+        const unique=(xs,key)=>new Set(xs.map(x=>x?.[key])).size===xs.length;
+        if(!Array.isArray(records)||!unique(records,'containerId')||records.some(x=>!x||typeof x.containerId!=='string'||!['object','furniture'].includes(x.containerKind)
+          ||(x.observedTick!==null&&(!validTick(x.observedTick)||st.causes?.[x.sourceEventId]?.tick!==x.observedTick||st.causes?.[x.sourceEventId]?.data?.actor!==a.id||st.causes?.[x.sourceEventId]?.data?.sourceId!==x.containerId||st.causes?.[x.sourceEventId]?.data?.action!=='inspectContainer'))||(x.observedTick===null&&x.sourceEventId!==null)||(x.lastChangedTick!==undefined&&!validTick(x.lastChangedTick))||!Array.isArray(x.items)||!unique(x.items,'objectId')
+          ||x.items.some(item=>!item||typeof item.objectId!=='string'||!validTick(item.observedTick)||typeof item.meal!=='boolean'
+            ||(item.ingredientTypeId!==null&&!Object.prototype.hasOwnProperty.call(I?.TYPES||{},item.ingredientTypeId))
+            ||!Number.isFinite(item.volumeCubicMeters)||item.volumeCubicMeters<=0)))
+          add('container_knowledge_invalid','Container observation 必須保存合法歷史證據。',{agentId:a.id});
+        if(!Array.isArray(known)||new Set(known).size!==known.length||known.some(id=>!Object.prototype.hasOwnProperty.call(st.offMapIngredientSources||{},id))||(known.length&&a.kind!=='human'))
+          add('offmap_source_knowledge_invalid','來源知識必須引用合法已知來源。',{agentId:a.id});
+        if(!Array.isArray(experiences)||!unique(experiences,'sourceId')||experiences.some(x=>!x||!Array.isArray(known)||!known.includes(x.sourceId)||!validTick(x.observedTick)||!['acquired','exhausted'].includes(x.status)
+          ||st.causes?.[x.sourceEventId]?.tick!==x.observedTick||st.causes?.[x.sourceEventId]?.data?.actor!==a.id||st.causes?.[x.sourceEventId]?.data?.sourceId!==x.sourceId||st.causes?.[x.sourceEventId]?.data?.action!==(x.status==='acquired'?'physicalIngredientAcquired':'physicalIngredientSourceExhausted')))
+          add('offmap_source_experience_invalid','來源經驗必須有本人的實際證據。',{agentId:a.id});
+      }
       const carryRelation=window.SimAgentCarry?.relationForCarried?.(st,a)||null;
       for(const legacy of ['location','plan','seatSlot','seatedOn','__slotTarget','__eatAfterSeat','__restAfterSlot','carrying'])if(Object.prototype.hasOwnProperty.call(a,legacy))add('legacy_agent_state',`${a.name}仍含舊欄位 ${legacy}。`,{agentId:a.id,field:legacy});
       if(!Number.isFinite(a.needs?.sleepNeed)||a.needs.sleepNeed<0||a.needs.sleepNeed>100)add('sleep_need_invalid',`${a.name}的 sleepNeed 必須是 0–100 的有限數值。`,{agentId:a.id,value:a.needs?.sleepNeed});
@@ -95,7 +111,7 @@
       if(rkey.startsWith('object:')){const oid=rkey.slice(7);if(!st.objects[oid]&&!st.sources[oid])add('reservation_object_missing',`${rkey} 指向不存在的物件。`,{objectId:oid});}
     }
 
-    const supplyActors=Object.values(st.agents||{}).filter(a=>a.action?.kind==='externalSupply');
+    const supplyActors=Object.values(st.agents||{}).filter(a=>a.action?.kind==='externalSupply'&&a.action.mode===undefined);
     if(supplyActors.length>1)add('multiple_supply_workers','同時存在多名外出補給者。',{agentIds:supplyActors.map(a=>a.id)});
     const crowdingTiles=[];for(const [position,ids] of byTile)if(ids.length>1)crowdingTiles.push({position,agentIds:[...ids],count:ids.length});
     return {tick:st.tick,issueCount:issues.length,issues,crowdingTiles,ok:issues.length===0};
