@@ -22,9 +22,13 @@ function quiet(a,hunger=65){
   Object.assign(a.needs,{hunger,thirst:0,fatigue:0,sleepNeed:0,social:0});
   a.action=null;a.activeIntent=null;
 }
-function reset(units=2,known=true){
+function reset(units=2,known=true,{multipleStorage=false}={}){
   authored=A.cloneAuthoring(defaultDoc);
   for(const id of ['readyMealF0','ingredientA1','potA'])delete authored.entities.objects[id];
+  // A deliberately isolated one-storage scene for the supply lifecycle. The
+  // separate multi-storage case retains the canonical B bookshelf and pantry.
+  // Do not remove capabilities from a definition or falsify observations.
+  if(!multipleStorage)delete authored.furniture.bookshelfA;
   authored.offMapIngredientSources[SOURCE].availableUnits=units;
   if(!known)authored.residents.zhen.initial.knownOffMapIngredientSourceIds=[];
   assert.equal(A.validateAuthoring(authored).ok,true);
@@ -85,6 +89,20 @@ function inspectNormally(st,a){
   assert.equal(E.physicalReplenishmentOption(st,a),null);
 }
 {
+  // The real B layout has a second legitimate Object-containment furniture.
+  // A first empty pantry observation is not evidence that every visible
+  // reachable storage target has been inspected. Preserve normal exploration.
+  const {st,a}=reset(2,true,{multipleStorage:true});
+  inspectNormally(st,a);
+  const unknown=Object.values(st.furniture).filter(f=>f.objectContainment===true&&!K.readContainer(st,a,f.id)?.fresh)
+    .map(f=>E.containerInspectionTarget(st,a,f.id)).filter(Boolean);
+  assert.ok(unknown.some(f=>f.id==='bookshelfA'),'multi-storage fixture must witness the other reachable storage');
+  const choice=E.physicalReplenishmentOption(st,a);
+  assert.equal(choice?.id,'inspectContainer');
+  assert.ok(unknown.some(f=>f.id===choice.sourceId),'the next inspection must target another actually available unknown storage');
+  assert.equal(K.readContainer(st,a,choice.sourceId),null,'candidate does not pre-observe contents');
+}
+{
   const {st,a,source}=reset(2);
   assert.deepEqual(a.knownOffMapIngredientSourceIds,[SOURCE]);
   assert.deepEqual(st.agents.orange.knownOffMapIngredientSourceIds,[]);
@@ -104,6 +122,14 @@ function inspectNormally(st,a){
   st.objects.hiddenCounterfactual=I.createIngredientObject({id:'hiddenCounterfactual',typeId:'A',containedBy:PANTRY});
   assert.deepEqual(K.readContainer(st,a,PANTRY),observed);
   delete st.objects.hiddenCounterfactual;
+  // Unknown remote cargo must not alter selection or builder admission. The
+  // existing actual contact/pickup stage, not a planner oracle, rechecks it.
+  assert.equal(SP.isAtInteraction(st,a,{kind:'object',id:choice.carrierId},'pickup'),false);
+  st.objects.hiddenCarrierCounterfactual=I.createIngredientObject({id:'hiddenCarrierCounterfactual',typeId:'A',containedBy:choice.carrierId});
+  assert.deepEqual(E.physicalReplenishmentOption(st,a),choice);
+  assert.equal(E.buildAction(a,choice)?.mode,'physicalIngredient');
+  assert.equal(K.readContainer(st,a,choice.carrierId),null);
+  delete st.objects.hiddenCarrierCounterfactual;
   until(()=>a.action?.kind==='externalSupply','normal autonomous physical decision',40);
   const evidence=E.currentDecisionEvidence(a);
   assert.equal(evidence?.action.mode,'physicalIngredient');
