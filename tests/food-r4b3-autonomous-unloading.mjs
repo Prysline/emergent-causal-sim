@@ -43,27 +43,55 @@ function reset(carrierId,destId,{partial=false,keepCookware=false}={}){
   for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;
   quiet(a);return {st,a};
 }
+// Observation executes at the actual pickup witness. A later decision is a
+// separate controlled fixture: put the actor at a lawful standing approach
+// with an independently available source and destination route. Do not
+// fabricate memory or require ground-pickup posture to have visual access.
 function witness(st,a,carrierId){
   const carrierPos=SP.objectPosition(st,carrierId);
+  const destination=st.objectStorageAssignments.find(x=>x.objectClass==='ingredient').target;
+  a.posture={kind:'standing'};
   for(const pos of SP.interactionPositions(st,{kind:'furniture',id:'pantryA'},a,'default')){
     if(pos.x===carrierPos.x&&pos.y===carrierPos.y)continue;
-    a.position={...pos};a.facing=P.directionToward(a.position,carrierPos);
-    if(E.containerInspectionTarget(st,a,carrierId))return;
+    const node=SP.normalizeNode(st,pos,'floor');
+    if(!node||!SP.floorNodeFitsMode(st,node,a,'walk'))continue;
+    a.position={...node};a.facing=P.directionToward(a.position,carrierPos);
+    if(E.containerInspectionTarget(st,a,carrierId)&&
+      Number.isFinite(SP.bestInteractionPositionResult(st,a,destination,'default')?.traversalCost))return;
   }
-  assert.fail('no legal source observation opportunity');
+  assert.fail('no legal source observation and destination route witness: '+carrierId+' → '+destination.id);
 }
 function observe(st,a,carrierId){
   witness(st,a,carrierId);
   const option={id:'inspectContainer',sourceId:carrierId,observedTick:st.tick};
   a.action=E.buildAction(a,option);assert.ok(a.action);E.ensureIntentForAction(st,a);
   until(()=>!a.action,'actual cargo inspection');
-  assert.ok(K.readContainer(st,a,carrierId)?.recentItems.some(x=>x.ingredientTypeId));
+  const memory=K.readContainer(st,a,carrierId);
+  assert.ok(memory?.recentItems.some(x=>x.ingredientTypeId));
+  assert.equal(st.causes[memory.sourceEventId]?.data?.action,'inspectContainer');
+  assert.equal(st.causes[memory.sourceEventId]?.data?.actor,a.id);
+  // Independently establish the later decision's lawful geometry while
+  // preserving the actual inspection evidence and the original cargo.
+  witness(st,a,carrierId);
+  assert.deepEqual(K.readContainer(st,a,carrierId),memory);
+}
+function assertUnloadChoice(st,a,carrierId,destId){
+  const pick=E.physicalUnloadingOption(st,a);
+  assert.equal(pick?.id,'transferContainedObjects',JSON.stringify({
+    carrierId,destId,position:a.position,posture:a.posture,held:a.held,needs:a.needs,
+    knownAssignments:a.knownObjectStorageAssignmentIds,
+    cargo:K.readContainer(st,a,carrierId),target:K.readContainer(st,a,destId),
+    sourceOpportunity:E.containerInspectionTarget(st,a,carrierId),
+    destinationRoute:SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:destId},'default'),
+    carrier:st.objects[carrierId],destinationStorage:st.furniture[destId]?.objectStorage
+  }));
+  assert.equal(pick.destinationId,destId);
+  return pick;
 }
 for(const [carrierId,destId,method] of [['basketSmallA','bookshelfA','oneHandHeldSource'],['basketA','pantryA','placedSourcePickup']]){
   const {st,a}=reset(carrierId,destId);
   observe(st,a,carrierId);
-  const before=JSON.stringify(st),pick=E.physicalUnloadingOption(st,a);
-  assert.equal(pick?.id,'transferContainedObjects');assert.equal(pick.destinationId,destId);
+  const before=JSON.stringify(st),pick=assertUnloadChoice(st,a,carrierId,destId);
   assert.equal(JSON.stringify(st),before,'decision must not mutate knowledge or World');
   // Remote unobserved contents cannot affect the destination selection.
   const book=st.objects.bookA;
