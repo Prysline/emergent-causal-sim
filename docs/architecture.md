@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.88.0 — R4-C2 hunger recovery eligibility
+
+Physical Replenishment v3: Hunger above 94 no longer rejects autonomous Physical Ingredient inspection/supply/unloading admission or the associated departure, off-map work, return continuation and unload execution. Fatigue >88, Sleep Need >96 and Thirst >94 retain their existing limits. Explicit R3 off-map work retains its original Hunger limit; generic transfer, ordinary Deliberation, observed knowledge, geometry, capacity and causal Event owners remain unchanged. No quantity, utility, need-value or emergency-policy change, no continuous provision guarantee. See [R4-C2 contract](food-r4c2-hunger-recovery.md).
+
 ## 11.87.0 — R4-B3 autonomous return-to-storage unloading
 
 Autonomous physical return can retain the same carrier and replenishSupply Intent, adopting a new generic transferContainedObjects Action with new decision evidence. World Authoring v33 supports an ingredient class selector in existing storage assignments; only residents with authored known refs can use it. Physical Replenishment v2 reuses actor-private Container Knowledge, actual destination contact, shared one/two-hand transfer and placement, finite volume, reservation and safe interruption. Explicit R3 and generic unfiltered transfer retain their existing contracts. See [R4-B3 contract](food-r4b3-autonomous-unloading.md).
@@ -19,7 +23,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.87.0-autonomous-physical-unloading`。
+目前 runtime marker：`11.88.0-hunger-recovery-eligibility`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

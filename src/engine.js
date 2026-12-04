@@ -1011,9 +1011,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   }
   function stepWander(a,p){if(!p.targetTile){finishAction(a,{dropHeld:false});return;}if(moveToExact(a,p.targetTile,'閒晃'))finishAction(a,{dropHeld:false});}
 
-  function physicalSupplyNeedsTooHigh(a){
+  // Hunger motivates autonomous food recovery; it is not a work-stop condition
+  // for that purpose. Explicit R3 keeps its original physical work limits.
+  function physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery=false}={}){
     const needs=a.needs||{};
-    return needs.fatigue>88||needs.sleepNeed>96||needs.thirst>94||needs.hunger>94;
+    return needs.fatigue>88||needs.sleepNeed>96||needs.thirst>94||
+      (autonomousFoodRecovery!==true&&needs.hunger>94);
   }
   function stepPhysicalIngredientSupply(a,p){
     const source=state.offMapIngredientSources?.[p.sourceId],exit=SP.getExit?.(state,p.exitId),carrier=state.objects?.[p.carrierId];
@@ -1025,9 +1028,9 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     if(a.offMap!==['work','return'].includes(p.phase))
       throw new Error('Physical Ingredient Supply off-map/phase mismatch.');
     // Autonomous supply is optional work, not an obligation to leave after
-    // the decision. Reuse the existing R3 physical work limit before departure.
+    // the decision. Retain the other physical work limits before departure.
     // Never abort off-map through the indoor release lifecycle.
-    if(p.autonomous&&!a.offMap&&physicalSupplyNeedsTooHigh(a)){
+    if(p.autonomous&&!a.offMap&&physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true})){
       abortAction(a,'身體狀況已不適合外出取得食材');return;
     }
     if(!a.offMap&&!SP.exitStructurallyAvailable?.(state,exit)){
@@ -1075,7 +1078,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(p.phase==='work'){
       if(source.availableUnits===0){rememberSourceExhausted(a,p);p.phase='return';return;}
-      if(physicalSupplyNeedsTooHigh(a)||(p.unitLimit!==null&&p.acquiredIds.length>=p.unitLimit)){
+      if(physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:p.autonomous===true})||(p.unitLimit!==null&&p.acquiredIds.length>=p.unitLimit)){
         p.phase='return';return;
       }
       if(!Number.isSafeInteger(source.availableUnits)||source.availableUnits<0
@@ -1116,7 +1119,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     if(p.autonomous){
       if(!inspectAndRemember(a,carrier.id))for(const id of acquiredIds)rememberOwnTransfer(a,id,null,carrier.id);
     }
-    const canContinue=p.autonomous&&acquiredIds.length&&!physicalSupplyNeedsTooHigh(a)&&a.activeIntent?.id===p.intentId&&a.activeIntent?.kind==='replenishSupply';
+    const canContinue=p.autonomous&&acquiredIds.length&&!physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true})&&a.activeIntent?.id===p.intentId&&a.activeIntent?.kind==='replenishSupply';
     if(!canContinue)finishAction(a); // explicit R3 and urgent return retain canonical release
     const returnEventId=addEvent(a.name+'帶著'+carrier.name+'及'+acquiredIds.length+'件實體食材返回場景。','good',causeIds,{
       actor:a.id,action:'physicalIngredientSupplyReturn',sourceId:source.id,exitId:exit.id,
@@ -1160,7 +1163,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(assignment?.objectClass!==p.objectClass||p.objectClass!=='ingredient'||assignment?.target.id!==target.id||target.kind!=='furniture'){
         abortAction(a,'已知收納指定失效');return;
       }
-      if(physicalSupplyNeedsTooHigh(a)){abortAction(a,'身體狀況已不適合卸貨');return;}
+      if(physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true})){abortAction(a,'身體狀況已不適合卸貨');return;}
       // Keep ownership of the placed carrier and the destination through cleanup.
       if(keys.some(key=>!reserve(key,a))){abortAction(a,'容器預約失效');return;}
     }

@@ -1,5 +1,7 @@
 # R4-B3 — Autonomous Return-to-Storage Unloading
 
+R4-C2 supersedes only the autonomous Hunger stop condition. See [R4-C2](food-r4c2-hunger-recovery.md) for current eligibility; the remaining B3 lifecycle remains authoritative.
+
 World Authoring v33 extends the existing objectStorageAssignments owner: exactly one selector (objectId or objectClass:'ingredient'), fixed containment-capable Furniture, mode:'contain', unique assignment ID and class/target pair. Multiple targets per class are permitted. Default B authors storage:ingredients targeting pantryA and gives the two humans known refs; no implicit knowledge or exclusive physical restriction. The original object-specific Tidying consumer remains unchanged.
 
 Physical Replenishment v2 uses known assignment refs and actor-private carrier observations. A recent matching cargo observation plus known fixed target and reachable interaction opportunity gives a normal transferContainedObjects candidate. Stale known cargo may give the existing inspectContainer option. Remote capacity estimate uses only full fresh observed item volume and static capacity, never live contents; actual destination contact commits a complete inspection. No new private inventory or persistent job. The first score is initial calibration; need, route and availability can change the outcome. No assignment or no feasible destination means no autonomous transfer.
