@@ -1,0 +1,85 @@
+// R4-C1 opt-in observation only; not a routine regression or acceptance deadline.
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {loadProductionBefore} from '../helpers/production-loader.mjs';
+globalThis.window=globalThis;
+loadProductionBefore('src/ui/core.js');
+const A=SimWorldAuthoring,W=SimWorld,E=SimEngine,F=SimFood,I=SimIngredient,SP=SimSpatial,V=SimValidator,K=SimContainerKnowledge;
+const args=Object.fromEntries(process.argv.slice(2).map(x=>{const m=/^--(case|seed|ticks)=(.+)$/.exec(x);assert.ok(m,'unknown argument '+x);return [m[1],m[2]];}));
+const mode=args.case,seed=Number(args.seed),requested=Number(args.ticks);
+assert.ok(['intact','no-initial-food','cat-witness'].includes(mode));
+assert.ok([20261121,20261126,20260911].includes(seed));
+assert.ok([320,720,1440].includes(requested));
+const ticks=mode==='cat-witness'?Math.min(80,requested):requested;
+const doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);
+if(mode==='no-initial-food'){delete doc.entities.objects.readyMealF0;delete doc.entities.objects.ingredientA1;}
+if(mode==='cat-witness'){
+  // Authored controlled opportunity only: no state edits after reset.
+  const meal=doc.entities.objects.readyMealF0;
+  delete meal.supportId;meal.position={x:9,y:7,z:0};meal.interactions.eatFrom.mode='reach';
+  const cat=doc.residents.orange.initial;
+  cat.facing='east';Object.assign(cat.needs,{hunger:80,thirst:0,fatigue:0,sleepNeed:0,social:0,groomingNeed:0});
+}
+const validation=A.validateAuthoring(doc);assert.equal(validation.ok,true,JSON.stringify(validation.errors));
+E.configureResetStateSource('r4c1-'+mode,s=>W.createInitialStateFromAuthoring(doc,s));
+E.reset(seed);
+const st=E.getState(),sourceId='externalIngredientSupplyA',out='artifacts/food-r4c1';
+fs.mkdirSync(out,{recursive:true});
+const report={mode,seed,requestedTicks:ticks,sha:process.env.GITHUB_SHA??null,release:SimRelease.VERSION,authoring:A.VERSION,initialValidation:V.validateState(st),initialFood:[],initialSourceUnits:st.offMapIngredientSources[sourceId].availableUnits,events:[],decisions:[],samples:[],eventGaps:[],counts:{},actions:{},intakeGrams:{},hunger94Ticks:{},abortReasons:{},chains:[],failure:null};
+const seen=new Set(),eventMap=new Map(),decisionSeen=new Set();
+const clone=x=>JSON.parse(JSON.stringify(x));
+const food=()=>Object.values(st.objects).filter(o=>F.hasMeal(o)||I.hasIngredient(o)).map(o=>({id:o.id,kind:F.hasMeal(o)?'meal':'ingredient',grams:F.hasMeal(o)?F.remainingGrams(o):I.massGrams(o),containedBy:o.containedBy??null,supportId:o.supportId??null,holder:SP.holderOf(st,o.id)?.id??null,position:o.position??null}));
+report.initialFood=food();
+if(mode==='cat-witness'){
+ const cat=st.agents.orange,target={kind:'object',id:'readyMealF0'};
+ report.catWitness={contact:SP.isAtInteraction(st,cat,target,'eatFrom'),reachable:Number.isFinite(SP.bestInteractionPositionResult(st,cat,target,'eatFrom')?.traversalCost),canSatisfyHunger:E.canSatisfyHunger(cat)};
+}
+let lastEventNumber=0;
+const inc=(o,k,n=1)=>{o[k]=(o[k]||0)+n;};
+function observe(){
+  for(const event of [...st.events].reverse()){
+    if(seen.has(event.id))continue;
+    seen.add(event.id);const e=clone(event),d=e.data||{};
+    const serial=Number(e.id.replace(/^e/,''));if(Number.isSafeInteger(serial)&&serial>lastEventNumber+1)report.eventGaps.push({tick:st.tick,after:lastEventNumber,before:serial});
+    if(Number.isSafeInteger(serial))lastEventNumber=Math.max(lastEventNumber,serial);
+    report.events.push(e);eventMap.set(e.id,e);
+    inc(report.counts,(d.action||'none')+':'+(d.phase||''));
+    if(d.action==='abort')inc(report.abortReasons,(d.actionKind||'?')+':'+(d.reason||'?'));
+    if(d.action==='eat'&&d.phase==='intake'&&d.foodKind==='meal')inc(report.intakeGrams,d.actor,d.intakeGrams);
+  }
+  for(const a of Object.values(st.agents)){
+    const p=a.action,ev=a.decisionEvidence;
+    if(st.tick>0){inc(report.actions,a.id+':'+(p?.kind||'idle')+':'+(p?.phase||''));if(a.needs.hunger>94)inc(report.hunger94Ticks,a.id);}
+    if(ev?.id&&!decisionSeen.has(ev.id)){decisionSeen.add(ev.id);report.decisions.push({tick:st.tick,actor:a.id,evidence:clone(ev),thought:st.thoughts?.[a.id]?clone(st.thoughts[a.id]):null});}
+  }
+}
+function snapshot(){
+ report.samples.push({tick:st.tick,sourceUnits:st.offMapIngredientSources[sourceId].availableUnits,food:food(),
+ agents:Object.values(st.agents).map(a=>({id:a.id,needs:clone(a.needs),action:a.action?clone(a.action):null,intent:a.activeIntent?clone(a.activeIntent):null,held:a.held,offMap:a.offMap,position:clone(a.position),containerKnowledge:(a.containerObservations||[]).map(x=>K.readContainer(st,a,x.containerId)),sourceExperiences:clone(a.offMapIngredientExperiences||[]),thought:st.thoughts?.[a.id]?clone(st.thoughts[a.id]):null}))});
+}
+function ancestors(id,visited=new Set()){
+ const pending=[id];while(pending.length){const x=pending.pop();if(!x||visited.has(x))continue;visited.add(x);for(const c of eventMap.get(x)?.causeIds||[])pending.push(c);}return visited;
+}
+function summary(){
+ const relevant=(action,phase)=>report.events.filter(e=>e.data?.action===action&&(phase===undefined||e.data.phase===phase));
+ const acquired=relevant('physicalIngredientAcquired'),returns=relevant('physicalIngredientSupplyReturn'),transfers=relevant('objectContainerTransfer'),cooked=relevant('cookMeal','complete'),intakes=relevant('eat','intake').filter(e=>e.data.foodKind==='meal');
+ report.chains=acquired.map(e=>{
+  const id=e.data.ingredientId,ret=returns.filter(x=>x.data.ingredientIds?.includes(id)),unload=transfers.filter(x=>x.data.objectId===id),cook=cooked.filter(x=>x.data.ingredientId===id);
+  const eat=intakes.filter(x=>cook.some(c=>ancestors(x.id).has(c.id)));
+  return {ingredientId:id,acquisition:e.id,returnEvents:ret.map(x=>x.id),unloadEvents:unload.map(x=>x.id),cookEvents:cook.map(x=>x.id),intakeEvents:eat.map(x=>x.id),consumers:[...new Set(eat.map(x=>x.data.actor))],intakeGrams:eat.reduce((n,x)=>n+x.data.intakeGrams,0),causalComplete:eat.some(x=>{const a=ancestors(x.id);return a.has(e.id)&&ret.some(y=>a.has(y.id))&&unload.some(y=>a.has(y.id))&&cook.some(y=>a.has(y.id));})};
+ });
+ report.completedTicks=st.tick;
+ report.finalFood=food();report.finalSourceUnits=st.offMapIngredientSources[sourceId].availableUnits;
+ report.materialLedger={initialGrams:report.initialFood.reduce((n,x)=>n+x.grams,0),acquiredGrams:acquired.reduce((n,x)=>n+(x.data.amountGrams||0),0),consumedGrams:intakes.reduce((n,x)=>n+x.data.intakeGrams,0),finalGrams:report.finalFood.reduce((n,x)=>n+x.grams,0),cookingOutflowGrams:cooked.reduce((n,x)=>n+(x.data.processOutflowMassGrams||0),0)};
+ const m=report.materialLedger;m.unexplainedGrams=m.initialGrams+m.acquiredGrams-m.consumedGrams-m.finalGrams-m.cookingOutflowGrams;
+ return {mode,seed,tick:st.tick,sourceUnits:report.finalSourceUnits,acquisitions:acquired.length,returns:returns.length,transfers:transfers.length,cooks:cooked.length,intakeGrams:report.intakeGrams,completeChains:report.chains.filter(c=>c.causalComplete).length,materialLedger:m,eventGaps:report.eventGaps,hunger94Ticks:report.hunger94Ticks,abortReasons:report.abortReasons,catWitness:report.catWitness,failure:report.failure,initialValidation:report.initialValidation.issueCount,finalValidation:report.finalValidation?.issueCount};
+}
+function flush(){const s=summary();fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));console.log('R4C1 '+JSON.stringify(s));}
+try{
+ observe();snapshot();flush();
+ for(let n=0;n<ticks;n++){E.tick();observe();if(st.tick%40===0||n===ticks-1){snapshot();flush();}}
+ report.finalValidation=V.validateState(st);
+}catch(e){report.failure={tick:st.tick,message:String(e),stack:e.stack};process.exitCode=1;}
+finally{flush();}
+if(report.initialValidation.issueCount!==0||report.finalValidation?.issueCount!==0)process.exitCode=1;
+// Zero food cycles or no pet intake are diagnostic findings, not automatic test failure.

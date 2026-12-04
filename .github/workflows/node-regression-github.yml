@@ -2,9 +2,58 @@ name: Node regression (GitHub fallback)
 
 on:
   workflow_dispatch:
+    inputs:
+      food_cycle_diagnostic:
+        description: 'Run opt-in R4-C1 Food cycle observation instead of fallback regression'
+        type: boolean
+        required: false
+        default: false
+      food_cycle_ticks:
+        description: 'Ticks per full-scene case (cat witness capped at 80)'
+        type: choice
+        required: false
+        default: '320'
+        options: ['320', '720', '1440']
 
 jobs:
   node-regression:
+    if: ${{ !inputs.food_cycle_diagnostic }}
     uses: ./.github/workflows/node-regression.yml
     with:
       runner: ubuntu-latest
+
+  food-cycle-diagnostic:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_cycle_diagnostic }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: intact, seed: 20261121}
+          - {case: intact, seed: 20261126}
+          - {case: intact, seed: 20260911}
+          - {case: no-initial-food, seed: 20261121}
+          - {case: no-initial-food, seed: 20261126}
+          - {case: no-initial-food, seed: 20260911}
+          - {case: cat-witness, seed: 20261121}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check tests/diagnostics/food-cycle.mjs
+      - name: Observe production Engine ticks
+        env:
+          CASE: ${{ matrix.case }}
+          SEED: ${{ matrix.seed }}
+          TICKS: ${{ inputs.food_cycle_ticks }}
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/food-r4c1
+          node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" 2>&1 | tee artifacts/food-r4c1/ci.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: food-r4c1-${{ matrix.case }}-${{ matrix.seed }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/food-r4c1/
