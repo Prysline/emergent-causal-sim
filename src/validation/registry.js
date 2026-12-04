@@ -84,6 +84,17 @@
         const effective=SP.objectPosition(st,a.held);if(effective&&!a.offMap&&!SP.same(effective,a.position))add('held_position_mismatch',`${a.name}持有的 ${a.held} 有效位置與角色不一致。`,{agentId:a.id,objectId:a.held});
       }
       if(a.action&&(!a.action.kind||!a.action.phase))add('invalid_action',`${a.name}的 action 缺少 kind / phase。`,{agentId:a.id});
+      if(a.action?.kind==='transferContainedObjects'&&a.action.autonomous){
+        const p=a.action,assignment=(st.objectStorageAssignments||[]).find(x=>x.id===p.storageAssignmentId);
+        if(a.offMap||a.kind!=='human'||p.objectClass!=='ingredient'||assignment?.objectClass!==p.objectClass
+          ||assignment?.target?.id!==p.destinationId||assignment?.target?.kind!=='furniture'
+          ||!a.knownObjectStorageAssignmentIds?.includes(p.storageAssignmentId))
+          add('autonomous_unloading_assignment_invalid','自主入庫必須引用本人的合法類別收納指定。',{agentId:a.id});
+        if(['toDestination','placeSource','inspectHeld','transferHeld'].includes(p.phase)&&a.held!==p.sourceId)
+          add('autonomous_unloading_carrier_invalid','自主卸貨階段必須持有原搬運容器。',{agentId:a.id});
+        if(['carryChild','storeChild'].includes(p.phase)&&(!p.itemId||a.held!==p.itemId))
+          add('autonomous_unloading_child_invalid','逐件卸貨階段必須持有實際取出的物件。',{agentId:a.id});
+      }
       if(a.action?.kind==='externalSupply'||(a.action?.kind==='restockContainer'&&a.action.strategy==='logisticsContainer')){
         const carrier=a.action.carrierId&&st.objects[a.action.carrierId];
         if(!carrier||(a.action.kind==='externalSupply'&&a.action.mode==='physicalIngredient'

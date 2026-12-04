@@ -10,6 +10,7 @@
     for(const key of ['targetAgent','targetObject','destinationId','sourceId','resource','exitId','targetPlacement'])if(action[key]!=null)out[key]=clone(action[key]);
     if(action.kind==='externalSupply'&&action.mode==='physicalIngredient')for(const key of ['mode','carrierId','unitLimit','autonomous'])out[key]=clone(action[key]??null);
     if(action.kind==='inspectContainer')out.containerKind=action.containerKind;
+    if(action.kind==='transferContainedObjects'&&action.autonomous)for(const key of ['autonomous','storageAssignmentId','objectClass'])out[key]=clone(action[key]);
     if(action.targetTile!=null)out.targetTile=clone(action.targetTile);
     return out;
   }
@@ -18,7 +19,7 @@
     const action=a?.action,evidence=a?.decisionEvidence,ctx=evidence?.action;
     if(!action||!evidence||!ctx||action.decisionId!==evidence.id||ctx.kind!==action.kind||ctx.started!==action.started)return false;
     if(evidence.intentId&&action.intentId!==evidence.intentId)return false;
-    for(const key of ['targetAgent','targetObject','destinationId','sourceId','resource','exitId','targetPlacement','targetTile','mode','carrierId','unitLimit','autonomous','containerKind'])if(Object.prototype.hasOwnProperty.call(ctx,key)&&!sameValue(ctx[key],action[key]??null))return false;
+    for(const key of ['targetAgent','targetObject','destinationId','sourceId','resource','exitId','targetPlacement','targetTile','mode','carrierId','unitLimit','autonomous','containerKind','storageAssignmentId','objectClass'])if(Object.prototype.hasOwnProperty.call(ctx,key)&&!sameValue(ctx[key],action[key]??null))return false;
     return true;
   }
   function selectedSocialTargetContributor(st,a,action,source){

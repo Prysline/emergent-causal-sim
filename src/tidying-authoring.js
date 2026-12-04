@@ -15,20 +15,26 @@
     if(value?.authoringSchema!==VERSION)errors.push({code:'authoring_schema_unsupported',path:'authoringSchema',message:'Expected '+VERSION+'.'});
     const assignments=value?.objectStorageAssignments;
     if(assignments!==undefined&&!Array.isArray(assignments))errors.push({code:'object_storage_assignments_invalid',path:'objectStorageAssignments',message:'Storage assignments must be an array.'});
-    const ids=new Set(),objects=new Set();
+    const ids=new Set(),objects=new Set(),classTargets=new Set();
     for(const [index,item] of (Array.isArray(assignments)?assignments:[]).entries()){
       const path='objectStorageAssignments['+index+']';
       if(!record(item)){errors.push({code:'object_storage_assignment_invalid',path,message:'Assignment must be an object.'});continue;}
       if(typeof item.id!=='string'||!item.id.trim()||ids.has(item.id))errors.push({code:'object_storage_assignment_id_invalid',path:path+'.id',message:'Assignment id must be unique and nonempty.'});
       else ids.add(item.id);
-      if(typeof item.objectId!=='string'||!value.entities?.objects?.[item.objectId]||objects.has(item.objectId))errors.push({code:'object_storage_object_invalid',path:path+'.objectId',message:'Object must exist and have at most one storage assignment.'});
+      if(Object.prototype.hasOwnProperty.call(item,'objectClass')){
+        const key=item.objectClass+'|'+item.target?.id;
+        if(item.objectClass!=='ingredient'||Object.prototype.hasOwnProperty.call(item,'objectId')||classTargets.has(key))
+          errors.push({code:'object_storage_class_invalid',path:path+'.objectClass',message:'Class selector must be ingredient, exclusive of objectId, and unique per target.'});
+        else classTargets.add(key);
+      }else if(typeof item.objectId!=='string'||!value.entities?.objects?.[item.objectId]||objects.has(item.objectId))
+        errors.push({code:'object_storage_object_invalid',path:path+'.objectId',message:'Object must exist and have at most one storage assignment.'});
       else objects.add(item.objectId);
       if(item.mode!=='contain'||item.target?.kind!=='furniture'||typeof item.target.id!=='string')errors.push({code:'object_storage_target_invalid',path:path+'.target',message:'Only a fixed Furniture containment target is supported.'});
       else {
         const furniture=value.furniture?.[item.target.id];
         if(!furniture||Base.resolveFurnitureInstance(furniture)?.objectContainment!==true)errors.push({code:'object_storage_containment_unavailable',path:path+'.target',message:'Target must resolve to containment-capable Furniture.'});
       }
-      if(Object.keys(item).some(key=>!['id','objectId','target','mode'].includes(key)))errors.push({code:'object_storage_field_unsupported',path,message:'Unsupported storage assignment field.'});
+      if(Object.keys(item).some(key=>!['id','objectId','objectClass','target','mode'].includes(key)))errors.push({code:'object_storage_field_unsupported',path,message:'Unsupported storage assignment field.'});
     }
     for(const [id,resident] of Object.entries(value?.residents||{})){
       const refs=resident?.initial?.knownObjectStorageAssignmentIds,path='residents.'+id+'.initial.knownObjectStorageAssignmentIds';

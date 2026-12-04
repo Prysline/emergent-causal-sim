@@ -181,6 +181,7 @@ const semanticLayers=await page.evaluate(()=>{
     externalSupplyExplanation:explain('externalSupply','replenishSupply',{action:{resource:'water'}}),
     physicalSupplyAction:E.residentActionText(st,{kind:'human',action:{kind:'externalSupply',mode:'physicalIngredient',phase:'work',carrierId:destId}}),
     physicalSupplyExplanation:explain('externalSupply','replenishSupply',{action:{mode:'physicalIngredient',carrierId:destId,unitLimit:1},extraContributors:[{kind:'observation',key:'containerFoodShortage',sourceId:'qa-observed',observedTick:65}]}),
+    unloadingExplanation:explain('transferContainedObjects','replenishSupply',{action:{autonomous:true,objectClass:'ingredient',storageAssignmentId:'storage:ingredients',sourceId:'basketA',destinationId:'pantryA'},extraContributors:[{kind:'observation',key:'unloadingCargo',sourceId:'basketA'}]}),
     inspectExplanation:explain('inspectContainer','inspectContainer',{action:{sourceId:'qa-observed',containerKind:'furniture'},extraContributors:[{kind:'observation',key:'containerKnowledgeUnknownOrStale',observedTick:65}]}),
     wanderExplanation:explain('wander','explore',{agent:{kind:'human',traits:{curious:0}}}),restockExplanation:explain('restockContainer','restockResource',{action:{phase:'toContainer',destinationId:destId,resource:'water',urgency:5}})
   };
@@ -205,6 +206,7 @@ assert.equal(semanticLayers.groomExplanation,'因為身上有點需要整理了�
 assert.equal(semanticLayers.externalSupplyExplanation,'因為家裡的補給庫存已經偏低了。');
 assert.equal(semanticLayers.physicalSupplyAction,'正在外出取得食材');
 assert.equal(semanticLayers.physicalSupplyExplanation,'因為肚子餓了，依自己先前檢視的收納資訊判斷需要外出取得食材。');
+assert.equal(semanticLayers.unloadingExplanation,'因為知道搬運籃內有食材，準備存入自己知道的收納處。');
 assert.equal(semanticLayers.inspectExplanation,'因為需要確認收納處是否還有食物。');
 assert.equal(semanticLayers.wanderExplanation,'','Human wander Explanation must stay omitted until formal winner-relative selection evidence exists');
 assert.equal(semanticLayers.restockExplanation,`因為${semanticLayers.destName}裡的水已經不多了。`,'Restock explanation should state the resource pressure rather than repeat the task');

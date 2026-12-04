@@ -5,7 +5,7 @@
   const Base=window.SimWorldAuthoring,I=window.SimIngredient,F=window.SimFood;
   if(Base?.VERSION!=='world-authoring-v24'||I?.VERSION!=='food-ingredient-v1'||F?.VERSION!=='food-v4-contained-meal')
     throw new Error('Core Default World B requires World Authoring v24, Ingredient v1 and Food v2.');
-  const VERSION='world-authoring-v32',clone=Base.cloneAuthoring;
+  const VERSION='world-authoring-v33',clone=Base.cloneAuthoring;
   const p=(x,y)=>({x,y,z:0});
   function baseDocument(source){const out=clone(source||{});out.authoringSchema=Base.VERSION;return out;}
   function validateOffMapIngredientSources(source,errors){
@@ -161,7 +161,11 @@
     for(const [id,[x,y]] of Object.entries({
       zhen:[10,4],zhou:[5,7],orange:[8,7]
     }))doc.residents[id].initial.placement={mode:'exact',node:p(x,y)};
-    for(const id of ['zhen','zhou'])doc.residents[id].initial.knownOffMapIngredientSourceIds=['externalIngredientSupplyA'];
+    doc.objectStorageAssignments=[{id:'storage:ingredients',objectClass:'ingredient',target:{kind:'furniture',id:'pantryA'},mode:'contain'}];
+    for(const id of ['zhen','zhou']){
+      doc.residents[id].initial.knownOffMapIngredientSourceIds=['externalIngredientSupplyA'];
+      doc.residents[id].initial.knownObjectStorageAssignmentIds=['storage:ingredients'];
+    }
     return doc;
   }
   const DEFAULT_WORLD_AUTHORING=Object.freeze(canonicalizeAuthoring(buildBDefault()));

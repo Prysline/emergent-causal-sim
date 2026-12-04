@@ -23,6 +23,6 @@ When all hands are occupied, the Action's `placeSource` phase uses the shared B2
 
 - Production Node regression `tests/food-r4a1-generic-logistics.mjs` starts the real R3 `externalSupply` Action, obtains dynamic `ingredient:offmap:...` IDs, then executes R4-A1 Engine ticks through the small basket to ordinary large basket or fixed pantry. It checks hands, mass, capacity, contact, reservations, two-handed local/remote intentional placement, late occupied surface / Floor fallback, interrupted approach, unique IDs, actual release / pickup / transfer event ancestry, and State Validator.
 - Browser B World Authoring QA checks the independently authored small basket and Editor projection. Existing Object, Spatial, Intent, Food and Node/Browser regression remain canonical gates.
-- R4-A2 is separately responsible for extracting from fixed storage, choosing a specified legal `supportsObjects` Surface location and connecting actual exposed Ingredient observation to existing Cooking.
+- R4-B3 adds a separately adopted autonomous class-filtered consumer of this same transfer lifecycle; see [R4-B3](food-r4b3-autonomous-unloading.md). R4-A2 is separately responsible for extracting from fixed storage, choosing a specified legal `supportsObjects` Surface location and connecting actual exposed Ingredient observation to existing Cooking.
 - R4-B autonomous external resupply, R4-C complete provisioning and pet feeding consumer checks, R5 Legacy Resource Food removal, and R6 closeout are not completed by this slice. Existing Legacy Food code does not gain features.
 

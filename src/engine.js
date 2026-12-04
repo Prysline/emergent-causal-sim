@@ -573,14 +573,18 @@
       case'transferContainedObjects':{
         const source=state.objects?.[choice.sourceId],target=SP.objectContainerTarget(state,choice.destinationId);
         const holder=source&&holderOf(source.id),affordance=target?.kind==='object'?'receive':'default';
+        const autonomous=choice.autonomous===true;
+        const accepted=autonomous?window.SimEngine.validatePhysicalUnloadingChoice?.(state,a,choice):null;
+        if(autonomous&&!accepted)break;
+        if(!autonomous&&(choice.objectClass!==undefined||choice.storageAssignmentId!==undefined))break;
         const valid=a.kind==='human'&&!a.offMap&&source?.portable===true&&source.objectContainment===true
           &&source.resourceContainer!==true&&source.id!==target?.id&&target?.entity.objectContainment===true
           &&(target.kind!=='object'||(target.entity.portable===true&&!holderOf(target.id)))
           &&(!a.held||a.held===source.id)&&(!holder||holder.id===a.id)&&O.canHoldObject(state,a,source)
-          &&Number.isFinite(targetTraversalCost(a,{kind:'object',id:source.id},'pickup'))
+          &&((autonomous&&a.held===source.id)||Number.isFinite(targetTraversalCost(a,{kind:'object',id:source.id},'pickup')))
           &&Number.isFinite(targetTraversalCost(a,{kind:target.kind,id:target.id},affordance));
         action=valid?{...base,phase:a.held===source.id?'toDestination':'toSource',sourceId:source.id,
-          destinationId:target.id,observedIds:[],nextIndex:0,lastTransferEventId:null,itemId:null}:null;
+          destinationId:target.id,observedIds:[],nextIndex:0,lastTransferEventId:null,itemId:null,...(autonomous?{autonomous:true,objectClass:accepted.objectClass,storageAssignmentId:accepted.storageAssignmentId}:{})}:null;
         break;
       }
       case'putAwayObject':{
@@ -1112,17 +1116,33 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     if(p.autonomous){
       if(!inspectAndRemember(a,carrier.id))for(const id of acquiredIds)rememberOwnTransfer(a,id,null,carrier.id);
     }
-    finishAction(a); // canonical nearby release retains the sole containedBy relation
-    addEvent(a.name+'帶著'+carrier.name+'及'+acquiredIds.length+'件實體食材返回場景。','good',causeIds,{
+    const canContinue=p.autonomous&&acquiredIds.length&&!physicalSupplyNeedsTooHigh(a)&&a.activeIntent?.id===p.intentId&&a.activeIntent?.kind==='replenishSupply';
+    if(!canContinue)finishAction(a); // explicit R3 and urgent return retain canonical release
+    const returnEventId=addEvent(a.name+'帶著'+carrier.name+'及'+acquiredIds.length+'件實體食材返回場景。','good',causeIds,{
       actor:a.id,action:'physicalIngredientSupplyReturn',sourceId:source.id,exitId:exit.id,
       carrier:carrier.id,ingredientIds:acquiredIds,entities:['object:'+carrier.id,...acquiredIds.map(id=>'object:'+id)],
       position:positionRef(a.position)});
+    if(canContinue){
+      const choice=window.SimEngine.physicalUnloadingOption?.(state,a,{sourceId:carrier.id,returnEventId});
+      const next=choice?.id==='transferContainedObjects'?buildAction(a,choice):null;
+      if(!next){finishAction(a);return;}
+      const priorDecisionId=p.decisionId||null,intent=a.activeIntent;
+      finishAction(a,{dropHeld:false});
+      next.intentId=intent.id;next.returnEventId=returnEventId;
+      a.action=next;
+      window.SimEngine.adoptDecisionEvidence(state,a,next,{source:{type:'supplyContinuation',tick:state.tick,intentKind:intent.kind},contributors:choice.decisionContributors,utility:choice.score,priorDecisionId});
+    }
   }
 
   function stepExternalSupply(a,p){if(p.mode==='physicalIngredient'){stepPhysicalIngredientSupply(a,p);return;}if(p.mode!==undefined)throw new Error('Unknown externalSupply mode: '+String(p.mode));const exit=SP.getExit?.(state,p.exitId),dest=state.objects[p.destinationId],carrier=state.objects[p.carrierId];if(!exit||!SP.exitStructurallyAvailable?.(state,exit)||!dest||!carrier||!logisticsContainerCanCarry(carrier,p.resource)){abortAction(a,'外出補給的出口、入庫點或物流容器已失效');return;}if(p.phase==='toCarrier'){if(!reserve(`object:${carrier.id}`,a)){p.wait=(p.wait||0)+1;if(p.wait>=MAX_INTERACTION_WAIT)abortAction(a,'等不到可用的物流容器');return;}p.wait=0;if(!moveToInteraction(a,{kind:'object',id:carrier.id},`去拿${carrier.name}準備外出`,'pickup'))return;p.phase='takeCarrier';return;}if(p.phase==='takeCarrier'){if(!holdObject(a,carrier.id)){abortAction(a,`沒能拿起${carrier.name}`);return;}releaseReservation(`object:${carrier.id}`,a);addEvent(`${a.name}拿起${carrier.name}，準備帶它外出補給。`,'normal',[],{actor:a.id,action:'takeSupplyCarrier',carrier:carrier.id,position:positionRef(a.position)});p.phase='toExit';return;}if(p.phase==='toExit'){if(a.held!==carrier.id){abortAction(a,`途中已經沒有拿著${carrier.name}`);return;}if(!moveToExact(a,exit.access,'拿著物流容器準備外出補給'))return;p.phase='exit';return;}if(p.phase==='exit'){if(a.held!==carrier.id){abortAction(a,`沒有帶著${carrier.name}，無法外出搬貨`);return;}a.offMap=true;standUp(a);addEvent(`${a.name}帶著${carrier.name}從出口外出補給${resourceName(p.resource)}。`,'normal',[],{actor:a.id,carrier:carrier.id,action:'supplyExit'});p.phase='work';return;}if(p.phase==='work'){if(a.needs.fatigue>88||a.needs.sleepNeed>96||a.needs.thirst>94||a.needs.hunger>94){a.offMap=false;a.position={...exit.access};abortAction(a,'身體狀況太差，提早帶著物流容器回家');return;}applyExertion(a,1.05,'外出補給工作',{thirstFactor:.33,hungerFactor:.10});p.workLeft--;if(p.workLeft<=0){const requested=rand(32,46),m=putResource(carrier.id,p.resource,requested);p.produced=m;a.offMap=false;a.position={...exit.access};p.phase='toDestination';addEvent(`${a.name}完成外出補給，${carrier.name}裡裝了 ${Math.round(m)} 單位${resourceName(p.resource)}，並帶回出口。`,'good',[],{actor:a.id,carrier:carrier.id,action:'supplyReturn',amount:m,resource:p.resource,load:containerLoad(carrier.id)});}return;}if(p.phase==='toDestination'){if(a.held!==carrier.id){abortAction(a,`回家途中已經沒有拿著${carrier.name}`);return;}if(!moveToInteraction(a,{kind:'object',id:dest.id},`把${carrier.name}帶到${dest.name}`,'deposit'))return;p.phase='deposit';return;}if(p.phase==='deposit'){if(a.held!==carrier.id||!actorCanTransfer(a,carrier.id,dest.id,'deposit')){abortAction(a,`${carrier.name}沒有在能入庫的位置`);return;}const m=transferResource(p.resource,carrier.id,dest.id,amountAt(carrier.id,p.resource));state.supply.trips++;state.supply.totalProduced+=m;addEvent(`${a.name}把${carrier.name}裡的 ${Math.round(m)} 單位${resourceName(p.resource)}放進${dest.name}。`,'good',[],{actor:a.id,carrier:carrier.id,action:'supplyDeposit',from:carrier.id,to:dest.id,amount:m,resource:p.resource});finishAction(a);return;}}
 
 
-  // Explicitly planned generic transfer. Autonomous sourcing belongs to R4-B.
+  // One physical transfer owner; autonomous callers only select a known class.
+  function cargoReturnCause(p,objectId){
+    if(!p.autonomous)return null;
+    if(p.returnEventId&&state.causes[p.returnEventId]?.data?.ingredientIds?.includes(objectId))return p.returnEventId;
+    return Object.values(state.causes).find(e=>e.data?.action==='physicalIngredientSupplyReturn'&&e.data.carrier===p.sourceId&&e.data.ingredientIds?.includes(objectId))?.id||null;
+  }
   function stepTransferContainedObjects(a,p){
     const source=state.objects?.[p.sourceId],target=SP.objectContainerTarget(state,p.destinationId);
     if(!source||source.portable!==true||source.objectContainment!==true||source.resourceContainer===true
@@ -1135,6 +1155,15 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       ||(target.kind==='object'&&holderOf(target.id))){
       abortAction(a,'容器已有其他持有者或預約');return;
     }
+    if(p.autonomous){
+      const assignment=window.SimTidyingState.knownAssignments(state,a).find(x=>x.id===p.storageAssignmentId);
+      if(assignment?.objectClass!==p.objectClass||p.objectClass!=='ingredient'||assignment?.target.id!==target.id||target.kind!=='furniture'){
+        abortAction(a,'已知收納指定失效');return;
+      }
+      if(physicalSupplyNeedsTooHigh(a)){abortAction(a,'身體狀況已不適合卸貨');return;}
+      // Keep ownership of the placed carrier and the destination through cleanup.
+      if(keys.some(key=>!reserve(key,a))){abortAction(a,'容器預約失效');return;}
+    }
     if(p.phase==='toSource'){
       const holder=holderOf(source.id);
       if(holder&&holder.id!==a.id){abortAction(a,'來源容器已被其他人持有');return;}
@@ -1143,12 +1172,14 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(p.phase==='takeSource'){
       if(!reserve('object:'+source.id,a)){p.wait++;if(p.wait>=MAX_INTERACTION_WAIT)abortAction(a,'來源容器預約逾時');return;}
+      if(p.autonomous&&!SP.isAtInteraction(state,a,{kind:'object',id:source.id},'pickup')){p.phase='toSource';return;}
       if(!holdObject(a,source.id)){abortAction(a,'不能合法拿起來源容器');return;}
-      releaseReservation('object:'+source.id,a);p.phase='toDestination';return;
+      if(!p.autonomous)releaseReservation('object:'+source.id,a);p.phase='toDestination';return;
     }
     if(p.phase==='toDestination'){
       if(a.held!==source.id){abortAction(a,'搬運中失去來源容器',{dropHeld:false});return;}
       if(!moveToInteraction(a,destination,'攜帶容器前往卸貨點',targetAffordance))return;
+      if(p.autonomous&&!inspectAndRemember(a,target.id)){abortAction(a,'無法合法檢視入庫容器');return;}
       p.phase=O.availableSupportHands(state,a)>=1?'inspectHeld':'placeSource';return;
     }
     if(p.phase==='placeSource'){
@@ -1166,7 +1197,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!held&&!moveToInteraction(a,{kind:'object',id:source.id},'接觸已放下的容器','pickup'))return;
       const observed=inspectAndRemember(a,source.id);
       if(!observed){abortAction(a,'無法在合法位置檢視容器內容');return;}
-      p.observedIds=[...observed.objectIds];p.nextIndex=0;
+      p.observedIds=p.autonomous?observed.objectIds.filter(id=>I.hasIngredient(state.objects[id])):[...observed.objectIds];p.nextIndex=0;
       p.phase=held?'transferHeld':'takePlaced';
       if(!p.observedIds.length)finishAction(a,{dropHeld:held});
       return;
@@ -1178,8 +1209,8 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       const objectId=p.observedIds[p.nextIndex];
       if(!objectId){finishAction(a);return;}
       const observed=inspectContainedObjects(a,source.id);
-      const transferred=observed&&transferContainedObject(a,objectId,target.id,observed,[p.lastTransferEventId]);
-      if(!transferred){abortAction(a,'物件轉移的接觸、容量或預約檢查失敗');return;}
+      const transferred=observed&&transferContainedObject(a,objectId,target.id,observed,[p.lastTransferEventId,cargoReturnCause(p,objectId)]);
+      if(!transferred){if(p.autonomous)inspectAndRemember(a,target.id);abortAction(a,'物件轉移的接觸、容量或預約檢查失敗');return;}
       p.lastTransferEventId=transferred.eventId;p.nextIndex++;
       if(p.nextIndex>=p.observedIds.length)finishAction(a);
       return;
@@ -1188,14 +1219,24 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       const objectId=p.observedIds[p.nextIndex];
       if(!objectId){finishAction(a,{dropHeld:false});return;}
       if(a.held){abortAction(a,'已有其他持有物，不能從放下的容器取物');return;}
-      if(!state.objects?.[objectId]||state.objects[objectId].containedBy!==source.id){
+      if(p.autonomous){
+        if(!moveToInteraction(a,{kind:'object',id:source.id},'接觸已放下的容器','pickup'))return;
+        const local=inspectContainedObjects(a,source.id);
+        if(!local?.objectIds.includes(objectId)){inspectAndRemember(a,source.id);abortAction(a,'接觸後發現來源內容已改變');return;}
+      }else if(!state.objects?.[objectId]||state.objects[objectId].containedBy!==source.id){
         abortAction(a,'檢視後來源內容已改變');return;
       }
-      if(!transferredChildFits(source.id,target.id,objectId)){
+      if(!p.autonomous&&!transferredChildFits(source.id,target.id,objectId)){
         abortAction(a,'目的地沒有足夠收納容量');return;
       }
       if(!moveToInteraction(a,{kind:'object',id:objectId},'從已放下的容器拿取物件','pickup'))return;
       const observed=inspectContainedObjects(a,source.id);
+      if(p.autonomous&&observed?.objectIds.includes(objectId)){
+        const memory=containerKnowledge(a)?.readContainer(state,a,target.id),capacity=S.storageOf(target.entity).capacityCubicMeters;
+        if(memory?.fresh&&memory.items.reduce((sum,x)=>sum+x.volumeCubicMeters,0)+S.physicalVolumeCubicMeters(state.objects[objectId])>capacity+Math.max(1e-12,capacity*1e-9)){
+          abortAction(a,'已檢視的入庫容器沒有足夠容量');return;
+        }
+      }
       if(!observed?.objectIds.includes(objectId)||!O.canHoldObject(state,a,objectId)){
         abortAction(a,'目前無法合法接觸或拿取內容物');return;
       }
@@ -1204,7 +1245,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       p.itemId=objectId;
       const acquisition=Object.values(state.causes).find(e=>e.data?.action==='physicalIngredientAcquired'&&e.data.ingredientId===objectId)?.id||null;
       p.pickupEventId=addEvent(a.name+'從'+source.name+'取出'+endpointName(objectId)+'。','normal',
-        [p.lastTransferEventId,p.releaseEventId,acquisition].filter(Boolean),
+        [p.lastTransferEventId,p.releaseEventId,acquisition,cargoReturnCause(p,objectId)].filter(Boolean),
         {actor:a.id,action:'takeContainerCargo',objectId,from:source.id,entities:['object:'+source.id,'object:'+objectId]});
       p.phase='carryChild';return;
     }
@@ -1216,7 +1257,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     if(p.phase==='storeChild'){
       if(a.held!==p.itemId||!SP.isAtInteraction(state,a,destination,targetAffordance)
         ||!containHeldObject(a,target.id)){
-        abortAction(a,'無法合法將物件存入目的地');return;
+        if(p.autonomous)inspectAndRemember(a,target.id);abortAction(a,'無法合法將物件存入目的地');return;
       }
       p.lastTransferEventId=addEvent(a.name+'把'+endpointName(p.itemId)+'從'+source.name+'收進'+endpointName(target.id)+'。','good',
         [p.pickupEventId].filter(Boolean),{actor:a.id,action:'objectContainerTransfer',

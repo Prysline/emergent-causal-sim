@@ -12,6 +12,7 @@ const preview=await page.evaluate(()=>{
   // B already authors bookshelfA. Keep the canonical B furniture geometry.
   doc.objectStorageAssignments=[{id:'storage:bookA',objectId:'bookA',target:{kind:'furniture',id:'bookshelfA'},mode:'contain'}];
   doc.residents.zhen.initial.knownObjectStorageAssignmentIds=['storage:bookA'];
+  doc.residents.zhou.initial.knownObjectStorageAssignmentIds=[];
   doc.residents.zhen.initial.placement={mode:'exact',node:{x:11,y:7,z:0}};
   doc.residents.zhen.initial.facing='north';
   const roundtrip=A.parseAuthoringJSON(A.serializeAuthoring(doc));
