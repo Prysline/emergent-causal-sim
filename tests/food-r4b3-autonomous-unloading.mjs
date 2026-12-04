@@ -138,6 +138,33 @@ for(const [carrierId,destId,method] of [['basketSmallA','bookshelfA','oneHandHel
   assert.deepEqual(V.validateState(st).issues,[]);
 }
 {
+  // R4-C2 independently observed cargo, normal two-hand unload adoption
+  // at extreme Hunger, and actual placed-source transfers.
+  const carrierId='basketA',destId='pantryA';
+  const {st,a}=reset(carrierId,destId);observe(st,a,carrierId);
+  const needs={...a.needs};
+  for(const hunger of [94,95,100]){
+    a.needs.hunger=hunger;
+    const before=JSON.stringify(st),pick=assertUnloadChoice(st,a,carrierId,destId);
+    assert.equal(E.buildAction(a,pick)?.autonomous,true);
+    assert.equal(JSON.stringify(st),before);
+  }
+  for(const [key,threshold] of [['fatigue',88],['sleepNeed',96],['thirst',94]]){
+    a.needs[key]=threshold+1;
+    assert.equal(E.physicalUnloadingOption(st,a),null);
+    a.needs[key]=needs[key];
+  }
+  until(()=>a.action?.kind==='transferContainedObjects'&&a.action.autonomous,'high Hunger normal placed-source unload');
+  assert.ok(a.needs.hunger>94);
+  until(()=>st.objects.cargo1.containedBy===destId&&st.objects.cargo2.containedBy===destId,'high Hunger actual placed-source transfers');
+  const transfers=events(st,'objectContainerTransfer');
+  assert.equal(transfers.length,2);
+  assert.ok(transfers.every(e=>e.data.method==='placedSourcePickup'));
+  assert.equal(st.objects.bookA.containedBy,carrierId);
+  assert.deepEqual(st.agents.zhou.containerObservations,[]);
+  assert.deepEqual(V.validateState(st).issues,[]);
+}
+{
   // Two distinct private inspections of the same carrier; both choices are
   // autonomous. Selection may differ by utility, but ownership cannot.
   const carrierId='basketSmallA',destId='pantryA';

@@ -1,5 +1,7 @@
 # R4-B1/B2 — Observed Container Knowledge & Autonomous Physical Supply
 
+R4-C2 supersedes only the autonomous Hunger stop condition described below. For current purpose-specific eligibility see [R4-C2](food-r4c2-hunger-recovery.md); explicit R3 and other limits remain unchanged.
+
 Historical B1/B2 slice: autonomous decision, legitimate acquisition and return. Current B3 continuation is specified in [R4-B3](food-r4b3-autonomous-unloading.md); R4-C continued provision, R5 retirement, R6 acceptance remain independent. No new World inventory, planner, source renewal or Food responsibility assignment.
 
 ## Knowledge and source contract

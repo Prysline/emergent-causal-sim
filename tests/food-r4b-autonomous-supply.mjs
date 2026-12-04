@@ -162,6 +162,54 @@ function inspectNormally(st,a){
   assert.equal(st.supply.totalProduced,0);
   assert.deepEqual(V.validateState(st).issues,[]);
 }
+// R4-C2: high-Hunger admission and a controlled crossing during an
+// actually adopted trip. Need stimuli are fixture inputs, never forced Actions.
+for(const initialHunger of [65,100]){
+  const {st,a,source}=reset(2);
+  a.needs.hunger=initialHunger;
+  if(initialHunger===100)assert.equal(E.physicalReplenishmentOption(st,a)?.id,'inspectContainer');
+  const observed=inspectNormally(st,a),originalNeeds={...a.needs};
+  for(const hunger of [94,95,100]){
+    a.needs.hunger=hunger;
+    const before=JSON.stringify(st),choice=E.physicalReplenishmentOption(st,a);
+    assert.equal(choice?.id,'externalSupply','known shortage remains eligible at Hunger '+hunger);
+    assert.equal(choice.unitLimit,1);
+    assert.equal(E.buildAction(a,choice)?.autonomous,true);
+    assert.equal(JSON.stringify(st),before,'high-Hunger provider/builder are pure');
+  }
+  for(const [key,threshold] of [['fatigue',88],['sleepNeed',96],['thirst',94]]){
+    a.needs[key]=threshold;
+    assert.equal(E.physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true}),false);
+    a.needs[key]=threshold+1;
+    assert.equal(E.physicalReplenishmentOption(st,a),null);
+    a.needs[key]=originalNeeds[key];
+  }
+  Object.assign(a.needs,originalNeeds);
+  until(()=>a.action?.kind==='externalSupply'&&a.action.autonomous&&a.held===a.action.carrierId&&!a.offMap,'R4-C2 normal autonomous pickup');
+  const intentId=a.activeIntent.id,carrierId=a.held;
+  if(initialHunger===100)assert.ok(a.needs.hunger>94);
+  else {assert.ok(a.needs.hunger<=94);a.needs.hunger=95;}
+  until(()=>a.offMap&&a.action?.phase==='work','Hunger crossing must not veto departure');
+  a.needs.hunger=100;
+  until(()=>events(st,'physicalIngredientAcquired').length===1,'high Hunger must not veto physical work');
+  const acquired=events(st,'physicalIngredientAcquired')[0];
+  assert.ok(ancestors(st,acquired.id).has(observed.sourceEventId));
+  until(()=>events(st,'physicalIngredientSupplyReturn').length===1,'high Hunger return');
+  assert.equal(a.offMap,false);
+  assert.equal(a.held,carrierId);
+  assert.equal(a.action?.kind,'transferContainedObjects');
+  assert.equal(a.activeIntent.id,intentId);
+  assert.equal(E.currentDecisionEvidence(a)?.action.kind,'transferContainedObjects');
+  const item=st.objects[acquired.data.ingredientId],returned=events(st,'physicalIngredientSupplyReturn')[0];
+  until(()=>item.containedBy===PANTRY,'high Hunger must not veto real unload');
+  const transfer=events(st,'objectContainerTransfer').find(e=>e.data.objectId===item.id);
+  assert.ok(transfer&&ancestors(st,transfer.id).has(returned.id));
+  assert.equal(source.availableUnits,1);
+  assert.equal(events(st,'physicalIngredientAcquired').length,1);
+  assert.deepEqual(st.agents.zhou.containerObservations,[]);
+  assert.equal(st.supply.totalProduced,0);
+  assert.deepEqual(V.validateState(st).issues,[]);
+}
 {
   // A real autonomous decision may become unsuitable while the actor is still
   // indoors. Do not send a thirsty resident outside merely to return empty.

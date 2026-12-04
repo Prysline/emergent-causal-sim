@@ -97,6 +97,24 @@ function valid(st,label){const issues=V.validateState(st).issues;assert.deepEqua
   valid(st,'interrupted multi-unit trip');
 }
 {
+  // Explicit R3 still stops off-map work at Hunger >94 and returns safely.
+  const {st,a,carrier,source}=setup(5);
+  until(()=>events(st,'physicalIngredientAcquired').length===1);
+  assert.equal(a.action.autonomous,undefined);
+  a.needs.hunger=95;
+  assert.equal(E.physicalSupplyNeedsTooHigh(a),true);
+  assert.equal(E.physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true}),false);
+  until(()=>a.action===null);
+  assert.equal(a.offMap,false);
+  assert.equal(a.held,null);
+  assert.equal(source.availableUnits,9);
+  assert.equal(source.nextSerial,2);
+  assert.equal(events(st,'physicalIngredientAcquired').length,1);
+  assert.equal(events(st,'physicalIngredientSupplyReturn').length,1);
+  assert.equal(Object.values(st.objects).filter(o=>o.containedBy===carrier.id&&I.validIngredient(o)).length,1);
+  valid(st,'explicit R3 Hunger interruption unchanged');
+}
+{
   const {st,a,source}=setup(2);
   until(()=>events(st,'physicalIngredientAcquired').length===1);
   st.doors.frontDoor.state='closed';a.needs.fatigue=90;

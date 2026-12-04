@@ -164,7 +164,7 @@
   // Remote cargo and occupied volume are read only from the actor's contact records.
   function physicalUnloadingOption(st,a,{sourceId=null,returnEventId=null}={}){
     if(a?.kind!=='human'||a.offMap||!a.knownObjectStorageAssignmentIds?.length
-      ||E.physicalSupplyNeedsTooHigh(a)||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return null;
+      ||E.physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true})||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return null;
     const K=window.SimContainerKnowledge,S=window.SimObjectStorageVolume,T=window.SimTidyingState;
     if(!K||!S||!T)throw new Error('Autonomous unloading requires existing knowledge, volume and storage assignment owners.');
     if(a.held&&a.held!==sourceId)return null;
@@ -223,7 +223,7 @@
       ||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return null;
     if(!K||!I||!S)throw new Error('Autonomous Physical Supply requires Container Knowledge and canonical Ingredient/Volume.');
     const n=a.needs||{},h=Math.min(80,Number(n.hunger)||0);
-    if(h<=0||E.physicalSupplyNeedsTooHigh(a))return null;
+    if(h<=0||E.physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true}))return null;
     if(priorOptions?priorOptions.some(x=>x.decisionProviderId==='food.physicalUnloading'):physicalUnloadingOption(st,a))return null;
     const records=a.containerObservations.map(x=>K.readContainer(st,a,x.containerId));
     if(records.some(x=>x.recentItems.some(item=>item.ingredientTypeId||item.meal)))return null;
@@ -288,7 +288,7 @@
     return ['sourceId','carrierId','unitLimit','mode','autonomous'].every(key=>current[key]===choice[key])?current:null;
   }
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v2';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v3';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',(st,a)=>physicalUnloadingOption(st,a),490.5);
