@@ -18,7 +18,7 @@
   function decisionOptionFor(st,agent){
     if(agent?.kind!=='human'||agent.offMap||agent.held)return null;
     if(P.lacksVisualPoseEnvelopeForSupportedLocomotion(agent))return null;
-    const out=S.knownAssignments(st,agent).map(assignment=>candidate(st,agent,assignment)).filter(Boolean);
+    const out=S.knownAssignments(st,agent).filter(assignment=>assignment.objectId!==undefined).map(assignment=>candidate(st,agent,assignment)).filter(Boolean);
     out.sort((a,b)=>b.score-a.score||a.storageAssignmentId.localeCompare(b.storageAssignmentId));
     return out[0]||null;
   }

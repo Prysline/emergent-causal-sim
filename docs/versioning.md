@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.87.0 — R4-B3 autonomous return-to-storage unloading
+
+Autonomous physical return can retain the same carrier and replenishSupply Intent, adopting a new generic transferContainedObjects Action with new decision evidence. World Authoring v33 supports an ingredient class selector in existing storage assignments; only residents with authored known refs can use it. Physical Replenishment v2 reuses actor-private Container Knowledge, actual destination contact, shared one/two-hand transfer and placement, finite volume, reservation and safe interruption. Explicit R3 and generic unfiltered transfer retain their existing contracts. See [R4-B3 contract](food-r4b3-autonomous-unloading.md).
+
 ## 11.86.0 — R4-B1/B2 observed container knowledge and autonomous physical supply
 
 Residents use actor-private contact inspection snapshots and explicitly authored known off-map source IDs; no current-stock mirror. Normal Deliberation may inspect an uncertain container or select a Physical Ingredient supply trip from own need and observed shortage. Actual R3 work/return keeps Object identity, finite source, volume and Event authority. Independent physical carriers may work concurrently; legacy amount-based supply remains isolated. This slice ends at return, not autonomous unloading (B3) or continuous provision (R4-C). See `docs/food-r4b-autonomous-supply.md`.
@@ -13,7 +17,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.86.0-autonomous-physical-supply`。
+目前 overall runtime marker：`11.87.0-autonomous-physical-unloading`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 

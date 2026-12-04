@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.87.0 — R4-B3 autonomous return-to-storage unloading
+
+Autonomous physical return can retain the same carrier and replenishSupply Intent, adopting a new generic transferContainedObjects Action with new decision evidence. World Authoring v33 supports an ingredient class selector in existing storage assignments; only residents with authored known refs can use it. Physical Replenishment v2 reuses actor-private Container Knowledge, actual destination contact, shared one/two-hand transfer and placement, finite volume, reservation and safe interruption. Explicit R3 and generic unfiltered transfer retain their existing contracts. See [R4-B3 contract](docs/food-r4b3-autonomous-unloading.md).
+
 ## 11.86.0 — R4-B1/B2 observed container knowledge and autonomous physical supply
 
 Residents use actor-private contact inspection snapshots and explicitly authored known off-map source IDs; no current-stock mirror. Normal Deliberation may inspect an uncertain container or select a Physical Ingredient supply trip from own need and observed shortage. Actual R3 work/return keeps Object identity, finite source, volume and Event authority. Independent physical carriers may work concurrently; legacy amount-based supply remains isolated. This slice ends at return, not autonomous unloading (B3) or continuous provision (R4-C). See `docs/food-r4b-autonomous-supply.md`.
@@ -15,7 +19,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.86.0-autonomous-physical-supply`。
+目前 runtime marker：`11.87.0-autonomous-physical-unloading`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

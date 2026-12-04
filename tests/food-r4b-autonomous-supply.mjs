@@ -101,6 +101,8 @@ function inspectNormally(st,a){
   assert.equal(choice?.id,'inspectContainer');
   assert.ok(unknown.some(f=>f.id===choice.sourceId),'the next inspection must target another actually available unknown storage');
   assert.equal(K.readContainer(st,a,choice.sourceId),null,'candidate does not pre-observe contents');
+  until(()=>events(st,'objectContainerTransfer').some(e=>e.data.actor===a.id&&e.data.destinationId===PANTRY),'intact B multiple-storage autonomous supply and unloading',320);
+  assert.ok(events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id));
 }
 {
   const {st,a,source}=reset(2);
@@ -137,6 +139,7 @@ function inspectNormally(st,a){
   assert.equal(evidence.action.unitLimit,1);
   assert.ok(evidence.contributors.some(c=>c.key==='containerFoodShortage'&&c.sourceEventId===observed.sourceEventId));
   assert.ok(!evidence.contributors.some(c=>c.key==='supplyLow'));
+  const supplyIntent=a.activeIntent.id;
   until(()=>events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id),'autonomous acquisition and return');
   const result=events(st,'physicalIngredientSupplyReturn').find(e=>e.data.actor===a.id);
   assert.equal(result.data.ingredientIds.length,1);
@@ -144,8 +147,18 @@ function inspectNormally(st,a){
   assert.equal(item.containedBy,result.data.carrier);
   assert.equal(source.availableUnits,1);
   assert.ok(ancestors(st,result.id).has(observed.sourceEventId),'causal inspection → exit → acquisition → return');
-  assert.equal(a.offMap,false);assert.equal(a.held,null);
+  assert.equal(a.offMap,false);assert.equal(a.held,result.data.carrier);
+  assert.equal(a.action?.kind,'transferContainedObjects');
+  assert.equal(a.activeIntent?.id,supplyIntent);
+  assert.equal(E.currentDecisionEvidence(a)?.intentId,supplyIntent);
+  assert.equal(E.currentDecisionEvidence(a)?.action.kind,'transferContainedObjects');
+  assert.equal(E.currentDecisionEvidence(a)?.priorDecisionId,evidence.id);
   assert.equal(E.physicalReplenishmentOption(st,a),null,'returned own known cargo prevents immediate repeated supply');
+  until(()=>item.containedBy===PANTRY,'autonomous unloading',180);
+  const transfer=events(st,'objectContainerTransfer').find(e=>e.data.objectId===item.id);
+  assert.ok(transfer&&ancestors(st,transfer.id).has(result.id));
+  assert.ok(K.readContainer(st,a,PANTRY).items.some(x=>x.objectId===item.id));
+  assert.deepEqual(st.agents.zhou.containerObservations,[]);
   assert.equal(st.supply.totalProduced,0);
   assert.deepEqual(V.validateState(st).issues,[]);
 }

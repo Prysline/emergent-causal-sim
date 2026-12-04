@@ -10,7 +10,7 @@
     satisfyHunger:'填飽肚子',drinkWater:'補充水分',drinkAlcohol:'解渴／喝點酒',recoverFatigue:'緩解活動疲勞',sleep:'補足睡眠',
     socialize:'找人聊聊',interactWithAnimal:'和動物互動',seekSocialContact:'找人親近',awaitResponse:'等待對方回應',
     respondSocialBid:'回應對方的互動',explore:'探索附近',removeHazard:'處理濕滑地面',groom:'整理毛髮與身體',
-    restockResource:'補充室內資源',replenishSupply:'補足家中庫存',inspectContainer:'確認容器內容',read:'閱讀'
+    restockResource:'補充室內資源',replenishSupply:'補足家中庫存',transferContainedObjects:'搬運入庫',inspectContainer:'確認容器內容',read:'閱讀'
   };
   const REQUIRED_INTENT_LABELS=[...new Set([...Object.values(E.INTENT_BY_ACTION||{}),'awaitResponse','respondSocialBid'])];
   const MISSING_INTENT_LABELS=REQUIRED_INTENT_LABELS.filter(kind=>!INTENT_LABELS[kind]);
@@ -110,6 +110,8 @@
     if(a?.activeIntent?.kind==='respondSocialBid')return '';
     const contributors=evidence.contributors||[],find=(kind,key)=>contributors.find(c=>c?.kind===kind&&c?.key===key),value=(kind,key)=>Number(find(kind,key)?.value)||0,intentKind=evidence.source?.intentKind||a?.activeIntent?.kind||null;
     if(action.kind==='externalSupply'&&action.mode==='physicalIngredient'&&find('observation','containerFoodShortage'))return '因為肚子餓了，依自己先前檢視的收納資訊判斷需要外出取得食材。';
+    if(action.kind==='transferContainedObjects'&&action.autonomous&&find('observation','unloadingCargo'))return '因為知道搬運籃內有食材，準備存入自己知道的收納處。';
+    if(action.kind==='inspectContainer'&&find('observation','unloadingCargoStale'))return '因為需要重新確認搬運籃內的食材。';
     if(action.kind==='inspectContainer'&&find('observation','containerKnowledgeUnknownOrStale'))return '因為需要確認收納處是否還有食物。';
     if(value('need','hunger')>0)return '因為肚子餓了。';
     if(value('need','thirst')>0)return intentKind==='drinkAlcohol'?'因為口渴，而且現在想喝點酒。':'因為口渴。';

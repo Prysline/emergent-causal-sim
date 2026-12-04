@@ -160,6 +160,63 @@
     const cost=SP.bestInteractionPositionResult(st,a,{kind:target.kind,id},affordance)?.traversalCost;
     return Number.isFinite(cost)?{id,kind:target.kind,cost}:null;
   }
+  // Class assignment is a known purpose, not a live inventory or a physical restriction.
+  // Remote cargo and occupied volume are read only from the actor's contact records.
+  function physicalUnloadingOption(st,a,{sourceId=null,returnEventId=null}={}){
+    if(a?.kind!=='human'||a.offMap||!a.knownObjectStorageAssignmentIds?.length
+      ||E.physicalSupplyNeedsTooHigh(a)||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return null;
+    const K=window.SimContainerKnowledge,S=window.SimObjectStorageVolume,T=window.SimTidyingState;
+    if(!K||!S||!T)throw new Error('Autonomous unloading requires existing knowledge, volume and storage assignment owners.');
+    if(a.held&&a.held!==sourceId)return null;
+    const assignments=T.knownAssignments(st,a).filter(x=>x.objectClass==='ingredient');
+    if(!assignments.length)return null;
+    const choices=[];
+    for(const record of a.containerObservations||[]){
+      if(record.containerKind!=='object'||(sourceId&&record.containerId!==sourceId)||!record.items.some(x=>x.ingredientTypeId))continue;
+      const carrier=st.objects?.[record.containerId];
+      if(!carrier?.portable||!carrier.objectContainment||carrier.resourceContainer||carrier.cookingEligible||carrier.canEatFrom||!O.canHoldObject(st,a,carrier))continue;
+      const held=a.held===carrier.id;
+      if(!available(st,a,'object:'+carrier.id)||(!held&&E.holderOf(carrier.id)))continue;
+      const opportunity=held?{cost:0}:containerInspectionTarget(st,a,carrier.id);
+      if(!opportunity)continue;
+      const known=K.readContainer(st,a,carrier.id),items=known.recentItems.filter(x=>x.ingredientTypeId);
+      if(!items.length){
+        if(!held&&!known.fresh){
+          const score=Math.max(0,54-Math.min(18,opportunity.cost*1.2));
+          choices.push({id:'inspectContainer',sourceId:carrier.id,observedTick:st.tick,score,
+            why:['重新確認已知搬運籃內的食材'],
+            decisionContributors:[{kind:'observation',key:'unloadingCargoStale',role:'evidence',sourceId:carrier.id,sourceEventId:known.sourceEventId}]});
+        }
+        continue;
+      }
+      for(const assignment of assignments){
+        const dest=st.furniture?.[assignment.target.id];
+        if(!dest?.objectContainment||!available(st,a,'furniture:'+dest.id))continue;
+        const memory=K.readContainer(st,a,dest.id);
+        const capacity=S.storageOf(dest).capacityCubicMeters;
+        const observedVolume=memory?.fresh?memory.items.reduce((sum,x)=>sum+x.volumeCubicMeters,0):0;
+        if(!items.some(x=>x.volumeCubicMeters<=capacity-observedVolume+Math.max(1e-12,capacity*1e-9)))continue;
+        const route=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:dest.id},'default');
+        if(!Number.isFinite(route?.traversalCost))continue;
+        const cost=opportunity.cost+route.traversalCost;
+        const score=Math.max(0,55+Math.min(80,Number(a.needs?.hunger)||0)*.35-Math.min(24,cost*1.2)-(a.needs?.fatigue||0)*.18-(a.needs?.sleepNeed||0)*.12);
+        if(score<=0)continue;
+        choices.push({id:'transferContainedObjects',sourceId:carrier.id,destinationId:dest.id,storageAssignmentId:assignment.id,
+          objectClass:'ingredient',autonomous:true,observedTick:st.tick,score,why:['依已知食材收納指定整理搬運籃'],
+          decisionContributors:[{kind:'knownStorageAssignment',key:assignment.id,role:'targetSelection',assignmentId:assignment.id},
+            {kind:'observation',key:'unloadingCargo',role:'evidence',sourceId:carrier.id,sourceEventId:known.sourceEventId},
+            ...(returnEventId?[{kind:'observation',key:'physicalSupplyReturn',role:'evidence',sourceEventId:returnEventId}]:[]),
+            {kind:'spatial',key:'storageTraversalCost',role:'cost',value:cost}]});
+      }
+    }
+    choices.sort((x,y)=>y.score-x.score||x.sourceId.localeCompare(y.sourceId)||(x.destinationId||'').localeCompare(y.destinationId||''));
+    return choices[0]||null;
+  }
+  function validatePhysicalUnloadingChoice(st,a,choice){
+    if(choice.observedTick!==st.tick)return null;
+    const current=physicalUnloadingOption(st,a,{sourceId:a.held||null});
+    return current?.id==='transferContainedObjects'&&['sourceId','destinationId','storageAssignmentId','objectClass','autonomous'].every(k=>current[k]===choice[k])?current:null;
+  }
   function physicalReplenishmentOption(st,a,priorOptions=null){
     const K=window.SimContainerKnowledge,I=window.SimIngredient,S=window.SimObjectStorageVolume;
     if(a?.kind!=='human'||a.offMap||a.held||!a.knownOffMapIngredientSourceIds?.length
@@ -167,6 +224,7 @@
     if(!K||!I||!S)throw new Error('Autonomous Physical Supply requires Container Knowledge and canonical Ingredient/Volume.');
     const n=a.needs||{},h=Math.min(80,Number(n.hunger)||0);
     if(h<=0||E.physicalSupplyNeedsTooHigh(a))return null;
+    if(priorOptions?priorOptions.some(x=>x.decisionProviderId==='food.physicalUnloading'):physicalUnloadingOption(st,a))return null;
     const records=a.containerObservations.map(x=>K.readContainer(st,a,x.containerId));
     if(records.some(x=>x.recentItems.some(item=>item.ingredientTypeId||item.meal)))return null;
     if(priorOptions?priorOptions.some(x=>x.id==='eat'||(x.id==='cookMeal'&&x.ingredientId)):(E.canSatisfyHunger(a)||decisionOptionFor(st,a)))return null;
@@ -230,7 +288,11 @@
     return ['sourceId','carrierId','unitLimit','mode','autonomous'].every(key=>current[key]===choice[key])?current:null;
   }
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v1';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v2';
+  E.physicalUnloadingOption=physicalUnloadingOption;
+  E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
+  E.registerDecisionOptionProvider('food.physicalUnloading',(st,a)=>physicalUnloadingOption(st,a),490.5);
+  E.registerActionLabelResolver('food.physicalUnloading',(st,a)=>a.action?.kind==='transferContainedObjects'&&a.action.autonomous?'卸貨入庫・'+(st.furniture[a.action.destinationId]?.name||a.action.destinationId)+'・'+({toSource:'前往搬運籃',takeSource:'拿起搬運籃',toDestination:'搬往收納處',placeSource:'合法放下搬運籃',inspectHeld:'檢視籃內食材',inspectPlaced:'檢視已放下的籃子',transferHeld:'逐件卸貨',takePlaced:'取出食材',carryChild:'搬運食材',storeChild:'存入收納處'}[a.action.phase]||'準備入庫'):null,491);
   E.physicalReplenishmentOption=physicalReplenishmentOption;
   E.validatePhysicalReplenishmentChoice=validatePhysicalReplenishmentChoice;
   E.registerDecisionOptionProvider('food.physicalReplenishment',physicalReplenishmentOption,491);
