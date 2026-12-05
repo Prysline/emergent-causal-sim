@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.89.0 — Need-driven Intent Chain v1
+
+Initial Deliberation now transfers an unavailable positive Need's bounded motive through query-local domain prerequisite/effect alternatives to existing admitted Decision Options. Food is the first consumer. No new candidate legality, persistent goal/queue, knowledge, Action execution, hook or additional RNG draw. Deliberation/Decision Evidence advances to 11.89.0-need-chain-evidence; Physical Replenishment v4 changes initial scoring only. Existing target ranking, return continuation, R4-C2 work guards and emergency/soft reconsideration stay unchanged. See [contract](docs/need-driven-intent-chain.md).
+
 ## 11.88.0 — R4-C2 hunger recovery eligibility
 
 Physical Replenishment v3: Hunger above 94 no longer rejects autonomous Physical Ingredient inspection/supply/unloading admission or the associated departure, off-map work, return continuation and unload execution. Fatigue >88, Sleep Need >96 and Thirst >94 retain their existing limits. Explicit R3 off-map work retains its original Hunger limit; generic transfer, ordinary Deliberation, observed knowledge, geometry, capacity and causal Event owners remain unchanged. No quantity, utility, need-value or emergency-policy change, no continuous provision guarantee. See [R4-C2 contract](docs/food-r4c2-hunger-recovery.md).
@@ -23,7 +27,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.88.0-hunger-recovery-eligibility`。
+目前 runtime marker：`11.89.0-need-driven-intent-chain`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

@@ -43,6 +43,22 @@ function localChoice(st,a){
   }
   assert.fail('fixture lacks an actual pantry/observed cooking equipment witness');
 }
+// Real initial decision rather than a forced Action: local observed cooking
+// inherits motive, without creating a persistent goal or pre-relieving Hunger.
+{
+  const {st,a}=reset();
+  const option=localChoice(st,a),before=a.needs.hunger;
+  assert.equal(E.canSatisfyHunger(a),false);
+  E.tick();
+  assert.equal(a.action?.kind,'cookMeal');
+  assert.equal(a.action?.storageSourceId,option.storageSourceId);
+  const evidence=E.currentDecisionEvidence(a),motive=evidence?.contributors.find(c=>c.kind==='needChain');
+  assert.equal(motive?.key,'hunger:satisfyHunger');assert.equal(motive.depth,1);assert.equal(motive.quality,1);
+  assert.ok(motive.scoreDelta>0);assert.ok(a.needs.hunger>=before);
+  assert.ok(motive.evidenceRefs.some(c=>c.key==='cookwareVisualAvailability'));
+  assert.equal(a.activeIntent?.id,a.action.intentId);
+  valid(st);
+}
 function start(st,a,option){
   a.action=E.buildAction(a,option);assert.ok(a.action);E.ensureIntentForAction(st,a);
 }

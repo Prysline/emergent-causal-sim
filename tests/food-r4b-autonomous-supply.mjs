@@ -139,6 +139,11 @@ function inspectNormally(st,a){
   assert.equal(evidence.action.unitLimit,1);
   assert.ok(evidence.contributors.some(c=>c.key==='containerFoodShortage'&&c.sourceEventId===observed.sourceEventId));
   assert.ok(!evidence.contributors.some(c=>c.key==='supplyLow'));
+  const motive=evidence.contributors.find(c=>c.kind==='needChain');
+  assert.equal(motive?.key,'hunger:satisfyHunger','real initial physical supply must inherit the root motive');
+  assert.equal(motive.depth,3);assert.equal(motive.quality,1);assert.ok(motive.scoreDelta>0);
+  assert.ok(motive.evidenceRefs.some(c=>c.sourceEventId===observed.sourceEventId));
+  assert.ok(motive.proof.some(p=>p.id==='food:knownIngredientStorageAssignment'&&p.evidenceRefs.some(c=>a.knownObjectStorageAssignmentIds.includes(c.assignmentId))));
   const supplyIntent=a.activeIntent.id;
   until(()=>events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id),'autonomous acquisition and return');
   const result=events(st,'physicalIngredientSupplyReturn').find(e=>e.data.actor===a.id);
@@ -153,6 +158,7 @@ function inspectNormally(st,a){
   assert.equal(E.currentDecisionEvidence(a)?.intentId,supplyIntent);
   assert.equal(E.currentDecisionEvidence(a)?.action.kind,'transferContainedObjects');
   assert.equal(E.currentDecisionEvidence(a)?.priorDecisionId,evidence.id);
+  assert.ok(!E.currentDecisionEvidence(a).contributors.some(c=>c.kind==='needChain'),'return continuation is not a new need-chain evaluation');
   assert.equal(E.physicalReplenishmentOption(st,a),null,'returned own known cargo prevents immediate repeated supply');
   until(()=>item.containedBy===PANTRY,'autonomous unloading',180);
   const transfer=events(st,'objectContainerTransfer').find(e=>e.data.objectId===item.id);

@@ -14,6 +14,11 @@ on:
         required: false
         default: '320'
         options: ['320', '720', '1440']
+      food_parity_base:
+        description: 'Optional exact baseline commit SHA for diagnostic-only State/RNG parity (blank observes selected ref)'
+        type: string
+        required: false
+        default: ''
 
 jobs:
   node-regression:
@@ -26,6 +31,8 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_cycle_diagnostic }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      FOOD_PARITY_BASE: ${{ inputs.food_parity_base }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,15 +50,59 @@ jobs:
         with:
           node-version: 22
       - run: node --check tests/diagnostics/food-cycle.mjs
+      - name: Validate optional parity base
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
+        env:
+          PARITY_BASE: ${{ env.FOOD_PARITY_BASE }}
+        run: |
+          [[ "$PARITY_BASE" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v4
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
+        with:
+          ref: ${{ env.FOOD_PARITY_BASE }}
+          path: food-parity-base
+      - name: Observe exact baseline without tracing
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
+        env:
+          CASE: ${{ matrix.case }}
+          SEED: ${{ matrix.seed }}
+          TICKS: ${{ inputs.food_cycle_ticks }}
+          PARITY_BASE: ${{ env.FOOD_PARITY_BASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/food-r4c1/baseline
+          cp tests/diagnostics/food-cycle.mjs food-parity-base/tests/diagnostics/food-cycle.mjs
+          cd food-parity-base
+          GITHUB_SHA="$PARITY_BASE" FOOD_CYCLE_HASHES=1 FOOD_CYCLE_OUT=../artifacts/food-r4c1/baseline node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" | tee ../artifacts/food-r4c1/baseline/ci.log
       - name: Observe production Engine ticks
         env:
           CASE: ${{ matrix.case }}
           SEED: ${{ matrix.seed }}
           TICKS: ${{ inputs.food_cycle_ticks }}
+          FOOD_CANDIDATE_TRACE: 1
+          FOOD_CYCLE_HASHES: 1
         run: |
           set -o pipefail
           mkdir -p artifacts/food-r4c1
           node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" 2>&1 | tee artifacts/food-r4c1/ci.log
+      - name: Compare full per-tick state and RNG
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const base=read('artifacts/food-r4c1/baseline/report.json');
+          const head=read('artifacts/food-r4c1/report.json');
+          assert.equal(base.sha,process.env.FOOD_PARITY_BASE);
+          assert.equal(head.sha,process.env.GITHUB_SHA);
+          assert.equal(base.mode,head.mode);
+          assert.equal(base.seed,head.seed);
+          assert.equal(base.completedTicks,head.completedTicks);
+          assert.equal(base.stateHashes.length,base.requestedTicks+1);
+          assert.deepEqual(head.stateHashes,base.stateHashes);
+          console.log('FOOD_DIAGNOSTIC_PARITY PASS '+JSON.stringify({base:base.sha,head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
+          NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
