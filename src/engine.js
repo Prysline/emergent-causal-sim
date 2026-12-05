@@ -32,8 +32,13 @@
     }
     if(!index.has(rootId))throw new Error('Missing need-chain root node');
     const reasons=new Set(),visited=new Set();let edges=0;
-    function merge(target,paths){
-      for(const p of paths){const current=target.get(p.candidateRef);if(!current||p.inheritedMotive>current.inheritedMotive)target.set(p.candidateRef,p);}
+    function merge(target,paths,final=false){
+      for(const p of paths){const key=final?p.candidateRef:p.candidateRef+':'+p.quality,current=target.get(key);if(!current||p.inheritedMotive>current.inheritedMotive)target.set(key,p);}
+    }
+    function mergeProof(...lists){
+      const out=new Map();
+      for(const list of lists)for(const node of list||[])if(!out.has(node.id))out.set(node.id,node);
+      return [...out.values()];
     }
     function visit(id,ancestors){
       const depth=ancestors.length;
@@ -45,15 +50,15 @@
       }
       const node=index.get(id);
       if(!node)throw new Error('Unresolved need-chain node: '+id);
-      const path=[...ancestors,id];
+      const path=[...ancestors,id],selfProof={id,availability:node.availability,evidenceRefs:node.evidenceRefs||[]};
       if(node.availability==='blocked'||node.availability==='unknown'){reasons.add(node.availability);return null;}
-      if(node.availability==='satisfied')return {known:true,paths:[]};
+      if(node.availability==='satisfied')return {known:true,knownProof:[selfProof],conditionalProof:null,paths:[]};
       if(node.availability==='supported'||node.availability==='information'){
         if(!depth)throw new Error('Need-chain root cannot be a candidate');
         const quality=node.availability==='information'?.75:1;
-        return {known:quality===1,paths:[{candidateRef:node.candidateRef,path,depth,quality,inheritedMotive:rootMotive*Math.pow(.95,depth)*quality}]};
+        return {known:quality===1,knownProof:quality===1?[selfProof]:null,conditionalProof:quality===.75?[selfProof]:null,paths:[{candidateRef:node.candidateRef,path,depth,quality,proof:[selfProof],inheritedMotive:rootMotive*Math.pow(.95,depth)*quality}]};
       }
-      let supported=false,known=false;const candidates=new Map();
+      let supported=false,known=false,knownProof=null,conditionalProof=null;const candidates=new Map();
       for(const alternative of node.alternatives){
         const children=[];let complete=true;
         for(const childId of alternative){
@@ -65,16 +70,19 @@
         }
         if(!complete)continue;
         const allKnown=children.every(c=>c.known);
-        const leaves=children.flatMap(c=>c.paths);
+        const leaves=children.flatMap((child,i)=>child.paths.map(p=>({...p,proof:mergeProof([selfProof],p.proof,...children.filter((_,j)=>j!==i).map(c=>c.knownProof||c.conditionalProof))})));
         // Conditional AND prerequisite supports information leaves only.
         const admissible=allKnown?leaves:leaves.filter(p=>p.quality===.75);
         if(!allKnown&&!admissible.length)continue;
+        const proof=mergeProof([selfProof],...children.map(c=>c.knownProof||c.conditionalProof));
+        if(allKnown&&!knownProof)knownProof=proof;
+        if(!allKnown&&!conditionalProof)conditionalProof=proof;
         supported=true;known||=allKnown;merge(candidates,admissible);
       }
-      return supported?{known,paths:[...candidates.values()]}:null;
+      return supported?{known,knownProof,conditionalProof,paths:[...candidates.values()]}:null;
     }
-    const result=visit(rootId,[]);
-    return {rootId,rootMotive,candidates:result?.paths||[],visitedNodes:visited.size,evaluatedEdges:edges,reasons:[...reasons]};
+    const result=visit(rootId,[]),best=new Map();merge(best,result?.paths||[],true);
+    return {rootId,rootMotive,candidates:[...best.values()],visitedNodes:visited.size,evaluatedEdges:edges,reasons:[...reasons]};
   }
   function needDrivenIntentCandidateScore(localBase,cost,inheritedMotive){
     if(![localBase,cost,inheritedMotive].every(Number.isFinite)||cost<0||inheritedMotive<0)throw new Error('Invalid need-chain score components');
@@ -96,7 +104,7 @@
         const score=needDrivenIntentCandidateScore(components.localBase,components.cost,path.inheritedMotive);
         const evidenceRefs=(option.decisionContributors||[]).map(c=>({kind:c.kind,key:c.key,...Object.fromEntries(['objectId','sourceId','assignmentId','sourceEventId','observedTick'].filter(k=>c[k]!=null).map(k=>[k,c[k]]))}));
         proposals.set(path.candidateRef,{score,contributor:{kind:'needChain',key:graph.rootId,role:'motivation',value:graph.pressure,
-          evaluatedTick:st.tick,rootMotive:graph.rootMotive,depth:path.depth,quality:path.quality,path:path.path,
+          evaluatedTick:st.tick,rootMotive:graph.rootMotive,depth:path.depth,quality:path.quality,path:path.path,proof:path.proof,
           localBase:components.localBase,cost:components.cost,inheritedMotive:path.inheritedMotive,
           scoreDelta:score-option.score,evidenceRefs,search:{visitedNodes:result.visitedNodes,evaluatedEdges:result.evaluatedEdges,reasons:result.reasons}}});
       }

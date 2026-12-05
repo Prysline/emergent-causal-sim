@@ -27,6 +27,11 @@ const candidates=r=>r.candidates.map(x=>x.candidateRef);
  const nodes=[branch('test:need',[['d1'],['ok']]),...Array.from({length:5},(_,i)=>branch('d'+(i+1),[['d'+(i+2)]])),leaf('d6',1),leaf('ok',2)];
  const r=run(nodes);assert.ok(r.reasons.includes('depthBudget'));assert.deepEqual(candidates(r),[2]);
 }
+{
+ const r=run([branch('test:need',[['next','support']]),leaf('next',0),n('support','satisfied',{evidenceRefs:[{key:'known-tool'}]})]);
+ assert.deepEqual(candidates(r),[0]);
+ assert.ok(r.candidates[0].proof.some(p=>p.id==='support'&&p.evidenceRefs[0].key==='known-tool'));
+}
 assert.throws(()=>run([branch('test:need',[['missing']])]),/Unresolved/);
 assert.throws(()=>run([branch('test:need',[['a']]),leaf('a',0),leaf('a',1)]),/duplicate/);
 E.reset(20260911);const st=E.getState(),a=st.agents.zhen;

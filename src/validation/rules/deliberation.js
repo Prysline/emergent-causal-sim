@@ -18,6 +18,9 @@
               [c.value,c.rootMotive,c.localBase,c.cost,c.inheritedMotive,c.scoreDelta].every(Number.isFinite)&&c.value>0&&c.rootMotive>0&&c.cost>=0&&c.scoreDelta>=-1e-9&&
               Number.isInteger(c.depth)&&c.depth>=1&&c.depth<=E.NEED_CHAIN_LIMITS.depth&&[.75,1].includes(c.quality)&&Array.isArray(c.path)&&
               c.path.length===c.depth+1&&c.path[0]===c.key&&new Set(c.path).size===c.path.length&&c.path.every(x=>typeof x==='string')&&
+              Array.isArray(c.proof)&&c.proof.length<=E.NEED_CHAIN_LIMITS.nodes&&new Set(c.proof.map(p=>p?.id)).size===c.proof.length&&
+              c.proof.every(p=>typeof p?.id==='string'&&['unmet','satisfied','supported','information'].includes(p.availability)&&Array.isArray(p.evidenceRefs))&&
+              c.path.every(id=>c.proof.some(p=>p.id===id))&&(c.quality===.75||!c.proof.some(p=>p.availability==='information'))&&
               Array.isArray(c.evidenceRefs)&&Number.isInteger(c.search?.visitedNodes)&&c.search.visitedNodes>=1&&c.search.visitedNodes<=E.NEED_CHAIN_LIMITS.nodes&&
               Number.isInteger(c.search?.evaluatedEdges)&&c.search.evaluatedEdges>=c.depth&&c.search.evaluatedEdges<=E.NEED_CHAIN_LIMITS.edges&&Array.isArray(c.search?.reasons);
             const expected=c.rootMotive*Math.pow(.95,c.depth)*c.quality;

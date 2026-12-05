@@ -139,7 +139,7 @@
           const prepCost=costOnce(supportCosts,prep.f.id,()=>supportCost(st,a,prep.f));
           if(!Number.isFinite(prepCost)){noteFoodCandidateRejection('pantry.prepRouteUnavailable');continue;}
           const distance=SP.manhattan(station.displayAt,prep.f.displayAt);
-          const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)+(source.contact?0:4),score=Math.max(0,localBase-cost);
+          const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)+(source.contact?0:4),score=Math.max(0,localBase-Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)-(source.contact?0:4));
           options.push({id:'cookMeal',storageSourceId:source.f.id,sourceId:prep.f.id,stationId:station.id,potId:pot.id,
             observed:{storageSourceId:source.f.id,sourceId:prep.f.id,potId:pot.id,observedTick:st.tick,storageContact:!!source.contact},
             score,needChainScore:{localBase,cost,effect:'meal',information:!source.contact},prepDistance:distance,why:['已接觸或觀察到可到達的固定收納處及料理設備','到場檢視後才決定是否取出可料理食材'],
@@ -228,7 +228,7 @@
         const route=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:dest.id},'default');
         if(!Number.isFinite(route?.traversalCost)){noteFoodCandidateRejection('unload.destinationRouteUnavailable');continue;}
         const cost=opportunity.cost+route.traversalCost;
-        const localBase=55+Math.min(80,Number(a.needs?.hunger)||0)*.35,scoreCost=Math.min(24,cost*1.2)+(a.needs?.fatigue||0)*.18+(a.needs?.sleepNeed||0)*.12,score=Math.max(0,localBase-scoreCost);
+        const localBase=55+Math.min(80,Number(a.needs?.hunger)||0)*.35,scoreCost=Math.min(24,cost*1.2)+(a.needs?.fatigue||0)*.18+(a.needs?.sleepNeed||0)*.12,score=Math.max(0,localBase-Math.min(24,cost*1.2)-(a.needs?.fatigue||0)*.18-(a.needs?.sleepNeed||0)*.12);
         if(score<=0){noteFoodCandidateRejection('unload.nonpositiveScore');continue;}
         choices.push({id:'transferContainedObjects',sourceId:carrier.id,destinationId:dest.id,storageAssignmentId:assignment.id,
           objectClass:'ingredient',autonomous:true,observedTick:st.tick,score,needChainScore:{localBase,cost:scoreCost,effect:'storedIngredient',information:false,recipeCompatible:items.some(x=>C.acceptsIngredientType(x.ingredientTypeId)&&x.volumeCubicMeters<=capacity-observedVolume+Math.max(1e-12,capacity*1e-9))},why:['依已知食材收納指定整理搬運籃'],
@@ -298,7 +298,7 @@
         const knownVolume=memory?.fresh?memory.items.reduce((sum,item)=>sum+item.volumeCubicMeters,0):0;
         if(capacity-knownVolume+1e-12<unitVolume*unitLimit){noteFoodCandidateRejection('supply.observedCapacityInsufficient');continue;}
         const hands=O.handlingForObject(carrier).handsRequired;
-        const cost=target.cost+exitCost,localBase=.85*h,scoreCost=Math.min(18,cost*1.2)+n.fatigue*.18+n.sleepNeed*.12+Math.max(0,hands-1)*4,score=Math.max(0,localBase-scoreCost);
+        const cost=target.cost+exitCost,localBase=.85*h,scoreCost=Math.min(18,cost*1.2)+n.fatigue*.18+n.sleepNeed*.12+Math.max(0,hands-1)*4,score=Math.max(0,localBase-Math.min(18,cost*1.2)-n.fatigue*.18-n.sleepNeed*.12-Math.max(0,hands-1)*4);
         if(score<=0){noteFoodCandidateRejection('supply.nonpositiveScore');continue;}
         options.push({id:'externalSupply',mode:'physicalIngredient',autonomous:true,sourceId,carrierId:carrier.id,unitLimit,observedTick:st.tick,score,needChainScore:{localBase,cost:scoreCost,effect:'carriedIngredient',information:false,recipeCompatible:C.acceptsIngredientType(source.ingredientTypeId)},
           why:['依自己的容器檢視記憶判斷缺少食材','選擇已知外部來源及可用搬運容器'],
@@ -329,7 +329,7 @@
       const option=options[candidateRef],component=option.needChainScore;
       if(!component||!String(option.decisionProviderId||'').startsWith('food.'))continue;
       if(component.recipeCompatible===false)continue;
-      const id='candidate:'+candidateRef+':'+component.effect;
+      const id='food:candidate:'+JSON.stringify([option.decisionProviderId,option.id,component.effect,...['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId'].map(k=>option[k]??null)]);
       nodes.push({id,candidateRef,availability:component.information?'information':'supported'});
       switch(component.effect){
         case'meal':rootAlternatives.push([id]);break;
@@ -344,8 +344,8 @@
     if(carried.length||cargoInfo.length){
       const T=window.SimTidyingState;
       if(!T?.knownAssignments)throw new Error('Need-chain requires known storage assignment owner');
-      const known=T.knownAssignments(st,a).some(x=>x.objectClass==='ingredient');
-      nodes.push({id:'food:knownIngredientStorageAssignment',availability:known?'satisfied':'unknown'});
+      const known=T.knownAssignments(st,a).filter(x=>x.objectClass==='ingredient').sort((x,y)=>x.id.localeCompare(y.id));
+      nodes.push({id:'food:knownIngredientStorageAssignment',availability:known.length?'satisfied':'unknown',evidenceRefs:known.map(x=>({kind:'knownStorageAssignment',key:x.id,assignmentId:x.id}))});
       for(const alt of cargoInfo)carried.push([...alt,'food:knownIngredientStorageAssignment']);
       nodes.push(branch('food:carriedIngredient',carried));stored.push(['food:carriedIngredient']);
     }
