@@ -41,10 +41,10 @@
     const pickup=SP.bestInteractionPositionResult(st,a,{kind:'object',id:ingredient.id},'pickup');
     const receive=SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive');
     if(![target,pickup,receive].every(result=>Number.isFinite(result?.traversalCost)))return rejectFoodCandidate('cooking.routeUnavailable');
-    const score=Math.max(0,24+Math.min(80,Number(a.needs?.hunger)||0)*.65-Math.min(18,target.traversalCost*1.8));
+    const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,target.traversalCost*1.8),score=Math.max(0,localBase-cost);
     return {id:'cookMeal',ingredientId:ingredient.id,stationId:station.id,potId:pot.id,
       observed:{ingredientId:ingredient.id,potId:pot.id,sourceId:context.sourceId,observedTick:st.tick},
-      score,why:['已觀察到完整食材、合法容器與可到達的料理設備','從合法支撐表面拿取食材、搬至指定容器並完成單批料理'],
+      score,needChainScore:{localBase,cost,effect:'meal',information:false},why:['已觀察到完整食材、合法容器與可到達的料理設備','從合法支撐表面拿取食材、搬至指定容器並完成單批料理'],
       decisionContributors:[
         {kind:'observation',key:'ingredientVisualAvailability',role:'evidence',objectId:ingredient.id,observedTick:st.tick},
         {kind:'observation',key:'cookwareVisualAvailability',role:'evidence',objectId:pot.id,observedTick:st.tick},
@@ -139,10 +139,10 @@
           const prepCost=costOnce(supportCosts,prep.f.id,()=>supportCost(st,a,prep.f));
           if(!Number.isFinite(prepCost)){noteFoodCandidateRejection('pantry.prepRouteUnavailable');continue;}
           const distance=SP.manhattan(station.displayAt,prep.f.displayAt);
-          const score=Math.max(0,24+Math.min(80,Number(a.needs?.hunger)||0)*.65-Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)-(source.contact?0:4));
+          const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)+(source.contact?0:4),score=Math.max(0,localBase-cost);
           options.push({id:'cookMeal',storageSourceId:source.f.id,sourceId:prep.f.id,stationId:station.id,potId:pot.id,
             observed:{storageSourceId:source.f.id,sourceId:prep.f.id,potId:pot.id,observedTick:st.tick,storageContact:!!source.contact},
-            score,prepDistance:distance,why:['已接觸或觀察到可到達的固定收納處及料理設備','到場檢視後才決定是否取出可料理食材'],
+            score,needChainScore:{localBase,cost,effect:'meal',information:!source.contact},prepDistance:distance,why:['已接觸或觀察到可到達的固定收納處及料理設備','到場檢視後才決定是否取出可料理食材'],
             decisionContributors:[
               {kind:'observation',key:'storageAvailability',role:'evidence',sourceId:source.f.id,observedTick:st.tick},
               {kind:'observation',key:'cookwareVisualAvailability',role:'evidence',objectId:pot.id,observedTick:st.tick},
@@ -211,8 +211,8 @@
       const known=K.readContainer(st,a,carrier.id),items=known.recentItems.filter(x=>x.ingredientTypeId);
       if(!items.length){
         if(!held&&!known.fresh){
-          const score=Math.max(0,54-Math.min(18,opportunity.cost*1.2));
-          choices.push({id:'inspectContainer',sourceId:carrier.id,observedTick:st.tick,score,
+          const localBase=54,cost=Math.min(18,opportunity.cost*1.2),score=Math.max(0,localBase-cost);
+          choices.push({id:'inspectContainer',sourceId:carrier.id,observedTick:st.tick,score,needChainScore:{localBase,cost,effect:'cargoInformation',information:true},
             why:['重新確認已知搬運籃內的食材'],
             decisionContributors:[{kind:'observation',key:'unloadingCargoStale',role:'evidence',sourceId:carrier.id,sourceEventId:known.sourceEventId}]});
         }
@@ -228,10 +228,10 @@
         const route=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:dest.id},'default');
         if(!Number.isFinite(route?.traversalCost)){noteFoodCandidateRejection('unload.destinationRouteUnavailable');continue;}
         const cost=opportunity.cost+route.traversalCost;
-        const score=Math.max(0,55+Math.min(80,Number(a.needs?.hunger)||0)*.35-Math.min(24,cost*1.2)-(a.needs?.fatigue||0)*.18-(a.needs?.sleepNeed||0)*.12);
+        const localBase=55+Math.min(80,Number(a.needs?.hunger)||0)*.35,scoreCost=Math.min(24,cost*1.2)+(a.needs?.fatigue||0)*.18+(a.needs?.sleepNeed||0)*.12,score=Math.max(0,localBase-scoreCost);
         if(score<=0){noteFoodCandidateRejection('unload.nonpositiveScore');continue;}
         choices.push({id:'transferContainedObjects',sourceId:carrier.id,destinationId:dest.id,storageAssignmentId:assignment.id,
-          objectClass:'ingredient',autonomous:true,observedTick:st.tick,score,why:['依已知食材收納指定整理搬運籃'],
+          objectClass:'ingredient',autonomous:true,observedTick:st.tick,score,needChainScore:{localBase,cost:scoreCost,effect:'storedIngredient',information:false,recipeCompatible:items.some(x=>C.acceptsIngredientType(x.ingredientTypeId)&&x.volumeCubicMeters<=capacity-observedVolume+Math.max(1e-12,capacity*1e-9))},why:['依已知食材收納指定整理搬運籃'],
           decisionContributors:[{kind:'knownStorageAssignment',key:assignment.id,role:'targetSelection',assignmentId:assignment.id},
             {kind:'observation',key:'unloadingCargo',role:'evidence',sourceId:carrier.id,sourceEventId:known.sourceEventId},
             ...(returnEventId?[{kind:'observation',key:'physicalSupplyReturn',role:'evidence',sourceEventId:returnEventId}]:[]),
@@ -264,9 +264,9 @@
       .map(f=>containerInspectionTarget(st,a,f.id)).filter(Boolean)
       .sort((x,y)=>x.cost-y.cost||x.id.localeCompare(y.id));
     if(unknown.length){
-      const t=unknown[0],score=Math.max(0,.85*h-Math.min(18,t.cost*1.2));
+      const t=unknown[0],localBase=.85*h,cost=Math.min(18,t.cost*1.2),score=Math.max(0,localBase-cost);
       if(score<=0)return rejectFoodCandidate('supply.inspectionNonpositiveScore');
-      return {id:'inspectContainer',sourceId:t.id,observedTick:st.tick,score,
+      return {id:'inspectContainer',sourceId:t.id,observedTick:st.tick,score,needChainScore:{localBase,cost,effect:'storageInformation',information:true},
         why:['需要確認已知收納處的食物資訊'],
         decisionContributors:[{kind:'need',key:'hunger',value:n.hunger,role:'motivation'},
           {kind:'observation',key:'containerKnowledgeUnknownOrStale',sourceId:t.id,observedTick:st.tick,role:'evidence'},
@@ -298,9 +298,9 @@
         const knownVolume=memory?.fresh?memory.items.reduce((sum,item)=>sum+item.volumeCubicMeters,0):0;
         if(capacity-knownVolume+1e-12<unitVolume*unitLimit){noteFoodCandidateRejection('supply.observedCapacityInsufficient');continue;}
         const hands=O.handlingForObject(carrier).handsRequired;
-        const cost=target.cost+exitCost,score=Math.max(0,.85*h-Math.min(18,cost*1.2)-n.fatigue*.18-n.sleepNeed*.12-Math.max(0,hands-1)*4);
+        const cost=target.cost+exitCost,localBase=.85*h,scoreCost=Math.min(18,cost*1.2)+n.fatigue*.18+n.sleepNeed*.12+Math.max(0,hands-1)*4,score=Math.max(0,localBase-scoreCost);
         if(score<=0){noteFoodCandidateRejection('supply.nonpositiveScore');continue;}
-        options.push({id:'externalSupply',mode:'physicalIngredient',autonomous:true,sourceId,carrierId:carrier.id,unitLimit,observedTick:st.tick,score,
+        options.push({id:'externalSupply',mode:'physicalIngredient',autonomous:true,sourceId,carrierId:carrier.id,unitLimit,observedTick:st.tick,score,needChainScore:{localBase,cost:scoreCost,effect:'carriedIngredient',information:false,recipeCompatible:C.acceptsIngredientType(source.ingredientTypeId)},
           why:['依自己的容器檢視記憶判斷缺少食材','選擇已知外部來源及可用搬運容器'],
           decisionContributors:[{kind:'need',key:'hunger',value:n.hunger,role:'motivation'},
             {kind:'need',key:'fatigue',value:n.fatigue,role:'modifier'},{kind:'need',key:'sleepNeed',value:n.sleepNeed,role:'modifier'},
@@ -319,8 +319,44 @@
     if(current?.id!=='externalSupply'||choice.observedTick!==st.tick)return null;
     return ['sourceId','carrierId','unitLimit','mode','autonomous'].every(key=>current[key]===choice[key])?current:null;
   }
+  // Domain capability dependencies are not assertions that future Actions
+  // can execute now. Only existing admitted leaves and own knowledge qualify.
+  function foodNeedChain(st,a,options){
+    if(a.kind!=='human'||!(a.needs?.hunger>0)||options.some(x=>x.id==='eat'))return null;
+    const rootId='hunger:satisfyHunger',nodes=[],rootAlternatives=[],stored=[],carried=[],storageInfo=[],cargoInfo=[];
+    const branch=(id,alternatives)=>({id,availability:'unmet',alternatives});
+    for(let candidateRef=0;candidateRef<options.length;candidateRef++){
+      const option=options[candidateRef],component=option.needChainScore;
+      if(!component||!String(option.decisionProviderId||'').startsWith('food.'))continue;
+      if(component.recipeCompatible===false)continue;
+      const id='candidate:'+candidateRef+':'+component.effect;
+      nodes.push({id,candidateRef,availability:component.information?'information':'supported'});
+      switch(component.effect){
+        case'meal':rootAlternatives.push([id]);break;
+        case'storedIngredient':stored.push([id]);break;
+        case'carriedIngredient':carried.push([id,'food:knownIngredientStorageAssignment']);break;
+        case'storageInformation':storageInfo.push([id]);break;
+        case'cargoInformation':cargoInfo.push([id]);break;
+        default:throw new Error('Unknown Food need-chain effect: '+component.effect);
+      }
+    }
+    if(storageInfo.length){nodes.push(branch('food:storageInformation',storageInfo));stored.push(['food:storageInformation']);}
+    if(carried.length||cargoInfo.length){
+      const T=window.SimTidyingState;
+      if(!T?.knownAssignments)throw new Error('Need-chain requires known storage assignment owner');
+      const known=T.knownAssignments(st,a).some(x=>x.objectClass==='ingredient');
+      nodes.push({id:'food:knownIngredientStorageAssignment',availability:known?'satisfied':'unknown'});
+      for(const alt of cargoInfo)carried.push([...alt,'food:knownIngredientStorageAssignment']);
+      nodes.push(branch('food:carriedIngredient',carried));stored.push(['food:carriedIngredient']);
+    }
+    if(stored.length){nodes.push(branch('food:storedIngredient',stored));rootAlternatives.push(['food:storedIngredient']);}
+    if(!rootAlternatives.length)return null;
+    nodes.push(branch(rootId,rootAlternatives));
+    return {rootId,rootMotive:E.baseUtilityForAction(a,'eat'),pressure:a.needs.hunger,nodes};
+  }
+  E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v3';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v4';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',traceFoodProvider('food.physicalUnloading',(st,a)=>physicalUnloadingOption(st,a)),490.5);

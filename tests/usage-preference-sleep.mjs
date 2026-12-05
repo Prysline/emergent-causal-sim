@@ -9,7 +9,7 @@ const E=globalThis.SimEngine,W=globalThis.SimWorld,A=globalThis.SimWorldAuthorin
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION,'Usage Preference consumes the current canonical World Authoring schema without owning its generation literal');
 assert.equal(E.USAGE_PREFERENCE_VERSION,'11.42.0-usage-preference-sleep');
 assert.equal(E.MEMORY_SCHEMA_VERSION,'11.42.0-usage-preference-sleep');
-assert.equal(E.DELIBERATION_SCHEMA_VERSION,'11.48.1-sleep-perception-approach');
+assert.equal(E.DELIBERATION_SCHEMA_VERSION,globalThis.SimWorld.DELIBERATION_SCHEMA_VERSION);
 
 const authored=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);
 authored.usageAssignments=[{id:'zhen-sleep-left',principal:{kind:'agent',id:'zhen'},activity:'sleep',target:{kind:'slot',id:'bed:left'}}];

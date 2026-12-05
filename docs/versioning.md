@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.89.0 — Need-driven Intent Chain v1
+
+Initial Deliberation now transfers an unavailable positive Need's bounded motive through query-local domain prerequisite/effect alternatives to existing admitted Decision Options. Food is the first consumer. No new candidate legality, persistent goal/queue, knowledge, Action execution, hook or additional RNG draw. Deliberation/Decision Evidence advances to 11.89.0-need-chain-evidence; Physical Replenishment v4 changes initial scoring only. Existing target ranking, return continuation, R4-C2 work guards and emergency/soft reconsideration stay unchanged. See [contract](need-driven-intent-chain.md).
+
 ## 11.88.0 — R4-C2 hunger recovery eligibility
 
 Physical Replenishment v3: Hunger above 94 no longer rejects autonomous Physical Ingredient inspection/supply/unloading admission or the associated departure, off-map work, return continuation and unload execution. Fatigue >88, Sleep Need >96 and Thirst >94 retain their existing limits. Explicit R3 off-map work retains its original Hunger limit; generic transfer, ordinary Deliberation, observed knowledge, geometry, capacity and causal Event owners remain unchanged. No quantity, utility, need-value or emergency-policy change, no continuous provision guarantee. See [R4-C2 contract](food-r4c2-hunger-recovery.md).
@@ -21,7 +25,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.88.0-hunger-recovery-eligibility`。
+目前 overall runtime marker：`11.89.0-need-driven-intent-chain`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
@@ -102,7 +106,7 @@ Current relevant markers：
 - Physical `11.56.0-physical-object-handling`
 - Agent Carry：`11.46.0-sleep-carry-integration`
 - Social Bid：`11.47.0-social-bid-carry-cooperation`
-- Deliberation / Decision Evidence：`11.48.1-sleep-perception-approach`
+- Deliberation / Decision Evidence：`11.89.0-need-chain-evidence`
 - Sleep Slot Conflict：`11.57.0-sleep-animal-resolution`
 - Locomotion：`11.50.1-prone-transition-burden`
 - Spatial Traversal / Route：`11.38.0-carried-handling-risk`

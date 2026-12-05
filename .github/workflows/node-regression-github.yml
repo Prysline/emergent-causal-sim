@@ -15,7 +15,7 @@ on:
         default: '320'
         options: ['320', '720', '1440']
       food_parity_base:
-        description: 'Diagnostic checkpoint baseline (blank uses pinned pre-change main; semantic comparison is a later checkpoint)'
+        description: 'Optional exact baseline commit SHA for diagnostic-only State/RNG parity (blank observes selected ref)'
         type: string
         required: false
         default: ''
@@ -31,10 +31,8 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_cycle_diagnostic }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Diagnostic-only checkpoint: main's dispatch form may omit the new input.
-    # Remove this pinned fallback when entering the semantic-change checkpoint.
     env:
-      FOOD_PARITY_BASE: ${{ inputs.food_parity_base || 'c31793a31c5fb53ead6d3c6c61f8c31f0b65df35' }}
+      FOOD_PARITY_BASE: ${{ inputs.food_parity_base }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,7 +55,7 @@ jobs:
         env:
           PARITY_BASE: ${{ env.FOOD_PARITY_BASE }}
         run: |
-          [[ "$PARITY_BASE" == "c31793a31c5fb53ead6d3c6c61f8c31f0b65df35" ]]
+          [[ "$PARITY_BASE" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@v4
         if: ${{ env.FOOD_PARITY_BASE != '' }}
         with:

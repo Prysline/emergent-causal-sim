@@ -33,10 +33,11 @@
       sourceId:exposed?source.id:null,inputMassGrams:I.massGrams(ingredient)};
   }
   // Explicit potId prevents silently switching to a second physical container.
+  function acceptsIngredientType(typeId){return typeId==='A';}
   function eligible(st,ingredientId,stationId,{actorId=null,potId=null}={}){
     const ingredient=st?.objects?.[ingredientId],station=st?.furniture?.[stationId];
     if(!ingredient||!station||station.cookingStation!==true||station.supportsObjects!==true)return null;
-    if(!I.validIngredient(ingredient)||ingredient.ingredient.typeId!=='A')return null;
+    if(!I.validIngredient(ingredient)||!acceptsIngredientType(ingredient.ingredient.typeId))return null;
     for(const pot of potsOnStation(st,stationId)){
       if(potId!==null&&pot.id!==potId)continue;
       const context=contextForPot(st,ingredient,station,pot,actorId);
@@ -83,5 +84,5 @@
     meal.producedByEventId=eventId;
     return {completed:true,mealId,ingredientId:ingredient.id,eventId,inputMassGrams,mealMassGrams,processOutflowMassGrams};
   }
-  window.SimFoodCooking=Object.freeze({VERSION,RECIPE_ID,REQUIRED_TICKS,potsOnStation,eligible,complete});
+  window.SimFoodCooking=Object.freeze({VERSION,RECIPE_ID,REQUIRED_TICKS,potsOnStation,acceptsIngredientType,eligible,complete});
 })();

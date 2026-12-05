@@ -46,10 +46,10 @@ function observeCandidateDecisions(){
  for(const group of groups.values()){
    const {tick,actor,hunger}=group[0],thought=st.thoughts?.[actor];
    if(thought?.tick!==tick)continue;
-   const food=(thought.options||[]).filter(recoveryOption).map(x=>({id:x.id,mode:x.mode??null,provider:x.decisionProviderId??null,score:x.score}));
+   const food=(thought.options||[]).filter(recoveryOption).map(x=>({id:x.id,mode:x.mode??null,provider:x.decisionProviderId??null,score:x.score,needChain:x.decisionContributors?.find(c=>c.kind==='needChain')??null}));
    const pick=thought.pick;
    if(st.agents[actor]?.kind!=='human'||hunger<=94)continue;
-   foodCandidateDecisions.push({tick,actor,hunger,pick:pick?{id:pick.id,score:pick.score}:null,food,
+   foodCandidateDecisions.push({tick,actor,hunger,pick:pick?{id:pick.id,score:pick.score,needChain:pick.decisionContributors?.find(c=>c.kind==='needChain')??null}:null,food,
      classification:!food.length?'absent':recoveryOption(pick)?'selected':'lost',
      providers:group.map(x=>({provider:x.provider,result:x.result,reasons:x.reasons}))});
  }
@@ -107,14 +107,16 @@ function summary(){
 function flush(){
  const s=summary();fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));console.log('R4C1 '+JSON.stringify(s));
  if(traceEnabled){
-  const counts={},absenceReasons={},sleepCounts={},witnesses={};
+  const counts={},absenceReasons={},sleepCounts={},witnesses={},inheritedCandidates={},inheritedAdoptions={};
   for(const row of foodCandidateDecisions){
    inc(counts,row.classification);
+   for(const option of row.food)if(option.needChain)inc(inheritedCandidates,row.actor+':'+option.id);
+   if(row.pick?.needChain){inc(inheritedAdoptions,row.actor+':'+row.pick.id);if(!witnesses.inherited)witnesses.inherited=row;}
    if(row.pick?.id==='sleep')inc(sleepCounts,row.classification);
    if(!witnesses[row.classification])witnesses[row.classification]=row;
    if(row.classification==='absent')for(const p of row.providers)for(const k of Object.keys(p.reasons))inc(absenceReasons,k);
   }
-  console.log('FOOD_CANDIDATE_TRACE '+JSON.stringify({mode,seed,tick:st.tick,counts,sleepCounts,absenceReasons,witnesses}));
+  console.log('FOOD_CANDIDATE_TRACE '+JSON.stringify({mode,seed,tick:st.tick,counts,sleepCounts,absenceReasons,inheritedCandidates,inheritedAdoptions,witnesses}));
  }
 }
 try{
