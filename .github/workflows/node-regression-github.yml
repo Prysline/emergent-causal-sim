@@ -15,7 +15,7 @@ on:
         default: '320'
         options: ['320', '720', '1440']
       food_parity_base:
-        description: 'Optional exact baseline commit SHA for diagnostic-only per-tick State/RNG parity (leave blank for semantic comparison)'
+        description: 'Diagnostic checkpoint baseline (blank uses pinned pre-change main; semantic comparison is a later checkpoint)'
         type: string
         required: false
         default: ''
@@ -31,6 +31,10 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_cycle_diagnostic }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Diagnostic-only checkpoint: main's dispatch form may omit the new input.
+    # Remove this pinned fallback when entering the semantic-change checkpoint.
+    env:
+      FOOD_PARITY_BASE: ${{ inputs.food_parity_base || 'c31793a31c5fb53ead6d3c6c61f8c31f0b65df35' }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,23 +53,23 @@ jobs:
           node-version: 22
       - run: node --check tests/diagnostics/food-cycle.mjs
       - name: Validate optional parity base
-        if: ${{ inputs.food_parity_base != '' }}
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
         env:
-          PARITY_BASE: ${{ inputs.food_parity_base }}
+          PARITY_BASE: ${{ env.FOOD_PARITY_BASE }}
         run: |
-          [[ "$PARITY_BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PARITY_BASE" == "c31793a31c5fb53ead6d3c6c61f8c31f0b65df35" ]]
       - uses: actions/checkout@v4
-        if: ${{ inputs.food_parity_base != '' }}
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
         with:
-          ref: ${{ inputs.food_parity_base }}
+          ref: ${{ env.FOOD_PARITY_BASE }}
           path: food-parity-base
       - name: Observe exact baseline without tracing
-        if: ${{ inputs.food_parity_base != '' }}
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
         env:
           CASE: ${{ matrix.case }}
           SEED: ${{ matrix.seed }}
           TICKS: ${{ inputs.food_cycle_ticks }}
-          PARITY_BASE: ${{ inputs.food_parity_base }}
+          PARITY_BASE: ${{ env.FOOD_PARITY_BASE }}
         run: |
           set -euo pipefail
           mkdir -p artifacts/food-r4c1/baseline
@@ -84,7 +88,7 @@ jobs:
           mkdir -p artifacts/food-r4c1
           node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" 2>&1 | tee artifacts/food-r4c1/ci.log
       - name: Compare full per-tick state and RNG
-        if: ${{ inputs.food_parity_base != '' }}
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -92,6 +96,10 @@ jobs:
           const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
           const base=read('artifacts/food-r4c1/baseline/report.json');
           const head=read('artifacts/food-r4c1/report.json');
+          assert.equal(base.sha,process.env.FOOD_PARITY_BASE);
+          assert.equal(head.sha,process.env.GITHUB_SHA);
+          assert.equal(base.mode,head.mode);
+          assert.equal(base.seed,head.seed);
           assert.equal(base.completedTicks,head.completedTicks);
           assert.equal(base.stateHashes.length,base.requestedTicks+1);
           assert.deepEqual(head.stateHashes,base.stateHashes);
