@@ -2,7 +2,7 @@
 
 ## 11.89.0 — Need-driven Intent Chain v1
 
-Initial Deliberation now transfers an unavailable positive Need's bounded motive through query-local domain prerequisite/effect alternatives to existing admitted Decision Options. Food is the first consumer. No new candidate legality, persistent goal/queue, knowledge, Action execution, hook or additional RNG draw. Deliberation/Decision Evidence advances to 11.89.0-need-chain-evidence; Physical Replenishment v4 changes initial scoring only. Existing target ranking, return continuation, R4-C2 work guards and emergency/soft reconsideration stay unchanged. See [contract](need-driven-intent-chain.md).
+Initial Deliberation transfers an unavailable positive Need's bounded motive through query-local, evidence-supported domain prerequisite/effect alternatives to legal Decision Options before score filtering and per-provider target ranking. Food is the first consumer. Existing legality, provider policy priorities, direct local queries and return continuation are unchanged; selected initial target identity is revalidated against legal enumeration rather than the former local-score winner. Indirect Food uplift requires current observed downstream storage, cookware and prep evidence; no hidden inventory, new persistent goal/queue, knowledge system, Action execution phase or hook. No extra RNG draw for enumerating alternatives. Deliberation/Decision Evidence advances to 11.89.0-need-chain-evidence; Physical Replenishment v4 changes initial scoring and legal target validation. R4-C2 work guards and emergency/soft reconsideration stay unchanged. See [contract](need-driven-intent-chain.md).
 
 ## 11.88.0 — R4-C2 hunger recovery eligibility
 

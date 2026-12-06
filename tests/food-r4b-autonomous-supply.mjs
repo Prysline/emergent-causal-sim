@@ -112,6 +112,17 @@ function inspectNormally(st,a){
   const choice=E.physicalReplenishmentOption(st,a);
   assert.equal(choice?.id,'externalSupply','actual private shortage supports normal replenishment');
   assert.equal(choice.unitLimit,1);
+  // Actual provider enumeration, not fabricated score inputs: at low positive
+  // Hunger the same lawful source/carrier may be below the local score cutoff.
+  const savedHunger=a.needs.hunger;
+  a.needs.hunger=1;
+  const low=(E.physicalReplenishmentOption(st,a,null,{enumerate:true})||[]).find(x=>x.id==='externalSupply'&&x.score===0);
+  assert.ok(low,'legal supply enumeration includes a zero local-score leaf');
+  assert.equal(E.physicalReplenishmentOption(st,a),null,'direct local query keeps its original cutoff');
+  assert.equal(E.buildAction(a,low)?.mode,'physicalIngredient','builder revalidates selected legal identity, not local utility');
+  const ranked=E.applyNeedDrivenIntentChains(st,a,[{...low,decisionProviderId:'food.physicalReplenishment',needChainRankGroup:'food.physicalReplenishment',needChainPositiveOnly:true}]);
+  assert.deepEqual(ranked,[],'no downstream proof: original positive cutoff still applies');
+  a.needs.hunger=savedHunger;
   const before=JSON.stringify(st);
   const built=E.buildAction(a,choice);assert.equal(built?.mode,'physicalIngredient');
   assert.equal(JSON.stringify(st),before,'builder revalidation cannot write observation or RNG');
@@ -139,11 +150,9 @@ function inspectNormally(st,a){
   assert.equal(evidence.action.unitLimit,1);
   assert.ok(evidence.contributors.some(c=>c.key==='containerFoodShortage'&&c.sourceEventId===observed.sourceEventId));
   assert.ok(!evidence.contributors.some(c=>c.key==='supplyLow'));
-  const motive=evidence.contributors.find(c=>c.kind==='needChain');
-  assert.equal(motive?.key,'hunger:satisfyHunger','real initial physical supply must inherit the root motive');
-  assert.equal(motive.depth,3);assert.equal(motive.quality,1);assert.ok(motive.scoreDelta>0);
-  assert.ok(motive.evidenceRefs.some(c=>c.sourceEventId===observed.sourceEventId));
-  assert.ok(motive.proof.some(p=>p.id==='food:knownIngredientStorageAssignment'&&p.evidenceRefs.some(c=>a.knownObjectStorageAssignmentIds.includes(c.assignmentId))));
+  assert.ok(!st.objects.potA,'isolated logistics fixture has no cookware');
+  assert.ok(!evidence.contributors.some(c=>c.kind==='needChain'),
+    'known shortage and storage assignment alone cannot prove a path to a Meal; independent supply remains legal');
   const supplyIntent=a.activeIntent.id;
   until(()=>events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id),'autonomous acquisition and return');
   const result=events(st,'physicalIngredientSupplyReturn').find(e=>e.data.actor===a.id);

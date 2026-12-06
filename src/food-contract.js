@@ -20,9 +20,12 @@
     const pot=meal?.containedBy&&st?.objects?.[meal.containedBy];
     return validMeal(meal)&&isCookingMealContainer(pot)?pot:null;
   }
+  function isExposedCookingMealContainer(pot){
+    return isCookingMealContainer(pot)&&pot.canEatFrom===true&&['reach','supportReach'].includes(pot.interactions?.eatFrom?.mode);
+  }
   function exposedMealContainer(st,meal){
     const pot=cookingContainerForMeal(st,meal);
-    return servingPlateForMeal(st,meal)||(pot&&pot.canEatFrom===true&&['reach','supportReach'].includes(pot.interactions?.eatFrom?.mode)?pot:null);
+    return servingPlateForMeal(st,meal)||(isExposedCookingMealContainer(pot)?pot:null);
   }
   function isServingSource(st,meal){
     return validMeal(meal)&&(!meal.containedBy||!!(cookingContainerForMeal(st,meal)&&exposedMealContainer(st,meal)));
@@ -110,5 +113,5 @@
 
   window.SimFood=Object.freeze({VERSION,INTAKE_GRAMS_PER_TICK,HUNGER_RELIEF_PER_GRAM,
     hasMeal,validMeal,assertMeal,remainingGrams,servingsFromMass,targetIntakeGrams,
-    hungerReliefForGrams,isServingPlate,servingPlateForMeal,isCookingMealContainer,cookingContainerForMeal,exposedMealContainer,isServingSource,serveMeal,consumeMeal});
+    hungerReliefForGrams,isServingPlate,servingPlateForMeal,isCookingMealContainer,isExposedCookingMealContainer,cookingContainerForMeal,exposedMealContainer,isServingSource,serveMeal,consumeMeal});
 })();

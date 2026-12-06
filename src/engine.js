@@ -109,11 +109,27 @@
           scoreDelta:score-option.score,evidenceRefs,search:{visitedNodes:result.visitedNodes,evaluatedEdges:result.evaluatedEdges,reasons:result.reasons}}});
       }
     }
-    return options.map((option,index)=>{
-      const {needChainScore,...clean}=option,proposal=proposals.get(index);
+    const scored=options.map((option,index)=>{
+      const {needChainScore,needChainRankGroup,needChainPositiveOnly,...clean}=option,proposal=proposals.get(index);
       if(!proposal)return clean;
       return {...clean,score:proposal.score,decisionContributors:[...(option.decisionContributors||[]),proposal.contributor]};
     });
+    // Explicit provider groups retain one target per original provider. Legal
+    // enumeration precedes motive transfer, then the original score cutoff
+    // and stable tie order apply. No additional habit/RNG draw per alternative.
+    const winners=new Map(),policies=new Map();
+    for(let index=0;index<options.length;index++){
+      const group=options[index].needChainRankGroup;
+      if(group===undefined)continue;
+      const positiveOnly=options[index].needChainPositiveOnly===true;
+      if(typeof group!=='string'||!group||!options[index].needChainScore||
+        (policies.has(group)&&policies.get(group)!==positiveOnly))throw new Error('Invalid need-chain ranking group');
+      policies.set(group,positiveOnly);
+      if(positiveOnly&&scored[index].score<=0)continue;
+      const current=winners.get(group);
+      if(current===undefined||scored[index].score>scored[current].score)winners.set(group,index);
+    }
+    return scored.filter((_,index)=>options[index].needChainRankGroup===undefined||winners.get(options[index].needChainRankGroup)===index);
   }
   function registerEventCreatedListener(id,listener,order=0){if(!id||typeof listener!=='function')throw new Error('event-created listener requires id + function');if(eventCreatedListeners.some(x=>x.id===id))throw new Error(`duplicate event-created listener: ${id}`);const entry={id,listener,order:Number(order)||0};eventCreatedListeners.push(entry);eventCreatedListeners.sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));return entry;}
   function listEventCreatedListeners(){return eventCreatedListeners.map(({id,order})=>({id,order}));}
@@ -189,7 +205,11 @@
     for(const observation of a.containerObservations||[])if(observation.sourceEventId)keep.add(observation.sourceEventId);
     for(const experience of a.offMapIngredientExperiences||[])if(experience.sourceEventId)keep.add(experience.sourceEventId);
     for(const eventId of a.action?.decisionObservationEventIds||[])keep.add(eventId);
-    if(a.action)for(const contributor of a.decisionEvidence?.contributors||[])if(contributor.sourceEventId)keep.add(contributor.sourceEventId);
+    if(a.action)for(const contributor of a.decisionEvidence?.contributors||[]){
+      if(contributor.sourceEventId)keep.add(contributor.sourceEventId);
+      if(contributor.kind==='needChain')for(const node of contributor.proof||[])
+        for(const ref of node.evidenceRefs||[])if(ref.sourceEventId)keep.add(ref.sourceEventId);
+    }
   }const marked=new Set();const mark=id=>{if(!id||marked.has(id))return;const e=state.causes[id];if(!e)return;marked.add(id);keep.add(id);for(const c of e.causeIds||[])mark(c);};[...keep].forEach(mark);for(const id of Object.keys(state.causes))if(!keep.has(id))delete state.causes[id];}
   function addNoise(position,amount,ttl=2,kind='activity'){state.noiseEvents.push({position:{...position},amount,ttl,kind});}
 

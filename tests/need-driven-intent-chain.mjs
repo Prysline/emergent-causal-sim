@@ -36,18 +36,32 @@ assert.throws(()=>run([branch('test:need',[['missing']])]),/Unresolved/);
 assert.throws(()=>run([branch('test:need',[['a']]),leaf('a',0),leaf('a',1)]),/duplicate/);
 E.reset(20260911);const st=E.getState(),a=st.agents.zhen;
 a.needs.hunger=100;
-// Synthetic admitted option, solely testing the Food adapter's score boundary;
-// the separate R4B/B3 tests exercise real provider/Action adoption and return.
-const option={id:'inspectContainer',decisionProviderId:'food.physicalReplenishment',sourceId:'pantryA',observedTick:st.tick,score:50,needChainScore:{localBase:68,cost:18,effect:'storageInformation',information:true},decisionContributors:[{kind:'observation',key:'containerKnowledgeUnknownOrStale',sourceId:'pantryA',observedTick:st.tick}]};
+// Explicit groups are only query-local; prove ranking after transfer,
+// including a legally admitted candidate whose old local score was zero.
+E.registerNeedDrivenIntentChainProvider('test.scoreBeforeCutoff',(_st,_actor,options)=>{
+  if(!options.some(x=>x.decisionProviderId==='test.provider'))return null;
+  return {rootId:'test:need',rootMotive:100,pressure:100,nodes:[
+    branch('test:need',[['rescued','known'],['unknown','cutoff']]),
+    leaf('rescued',1),n('known','satisfied',{evidenceRefs:[{key:'observed-tool'}]}),
+    n('unknown','unknown'),leaf('cutoff',2)
+  ]};
+});
+const group=(id,score,localBase,cost,rankGroup='test.provider')=>({id,score,decisionProviderId:'test.provider',
+  needChainScore:{localBase,cost},needChainRankGroup:rankGroup,needChainPositiveOnly:true});
+const original=[group('oldWinner',5,5,0),group('rescued',0,2,12),group('zeroWithoutProof',0,1,5,'test.other')];
 const before=JSON.stringify(st);
-const [out]=E.applyNeedDrivenIntentChains(st,a,[option]);
+const result=E.applyNeedDrivenIntentChains(st,a,original);
 assert.equal(JSON.stringify(st),before,'derived evaluation cannot mutate State or RNG');
-assert.equal(out.needChainScore,undefined);
-const c=out.decisionContributors.find(x=>x.kind==='needChain');
-assert.equal(c.depth,3);assert.equal(c.quality,.75);assert.equal(c.path[0],'hunger:satisfyHunger');assert.equal(c.cost,18);
-assert.ok(out.score>option.score);
-assert.equal(E.applyNeedDrivenIntentChains(st,a,[option,{id:'eat',score:120}])[0].score,50,'direct relief leaves original score unchanged');
-const supply={...option,id:'externalSupply',mode:'physicalIngredient',needChainScore:{localBase:68,cost:18,effect:'carriedIngredient',information:false,recipeCompatible:true}};
-const assignments=a.knownObjectStorageAssignmentIds;
-a.knownObjectStorageAssignmentIds=[];assert.equal(E.applyNeedDrivenIntentChains(st,a,[supply])[0].score,50,'unknown storage purpose cannot support physical acquisition uplift');a.knownObjectStorageAssignmentIds=assignments;
+assert.equal(result.length,1);assert.equal(result[0].id,'rescued');
+assert.equal(result[0].score,83);assert.equal(result[0].needChainScore,undefined);
+assert.equal(result[0].needChainRankGroup,undefined);assert.equal(result[0].needChainPositiveOnly,undefined);
+const evidence=result[0].decisionContributors.find(x=>x.kind==='needChain');
+assert.equal(evidence.scoreDelta,83);assert.equal(evidence.depth,1);
+assert.ok(evidence.proof.some(x=>x.id==='known'&&x.evidenceRefs[0].key==='observed-tool'));
+// A group not reached by a chain keeps its local stable winner and original cutoff.
+const tie=E.applyNeedDrivenIntentChains(st,a,[
+  {...group('first',7,7,0),decisionProviderId:'other'},
+  {...group('second',7,7,0),decisionProviderId:'other'}
+]);
+assert.deepEqual(tie.map(x=>x.id),['first']);
 console.log('Need-driven Intent Chain: bounded generic dependencies and Food initial-score boundary ok');

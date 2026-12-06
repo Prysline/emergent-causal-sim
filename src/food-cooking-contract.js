@@ -34,6 +34,16 @@
   }
   // Explicit potId prevents silently switching to a second physical container.
   function acceptsIngredientType(typeId){return typeId==='A';}
+  // Intrinsic capability only, independent of current or future hidden cargo.
+  // Callers must separately establish observation, occupancy and approach.
+  function cookwareAcceptsInputVolume(station,pot,typeId,volume){
+    if(!acceptsIngredientType(typeId)||!Number.isFinite(volume)||volume<=0||
+      station?.cookingStation!==true||station.supportsObjects!==true||
+      pot?.supportId!==station.id||!K.cookingEligible(pot)||!F.isExposedCookingMealContainer(pot)||
+      !onStationFootprint(station,pot.position))return false;
+    const capacity=window.SimObjectStorageVolume.storageOf(pot).capacityCubicMeters;
+    return volume<=capacity+Math.max(1e-12,capacity*1e-9);
+  }
   function eligible(st,ingredientId,stationId,{actorId=null,potId=null}={}){
     const ingredient=st?.objects?.[ingredientId],station=st?.furniture?.[stationId];
     if(!ingredient||!station||station.cookingStation!==true||station.supportsObjects!==true)return null;
@@ -84,5 +94,5 @@
     meal.producedByEventId=eventId;
     return {completed:true,mealId,ingredientId:ingredient.id,eventId,inputMassGrams,mealMassGrams,processOutflowMassGrams};
   }
-  window.SimFoodCooking=Object.freeze({VERSION,RECIPE_ID,REQUIRED_TICKS,potsOnStation,acceptsIngredientType,eligible,complete});
+  window.SimFoodCooking=Object.freeze({VERSION,RECIPE_ID,REQUIRED_TICKS,potsOnStation,acceptsIngredientType,cookwareAcceptsInputVolume,eligible,complete});
 })();

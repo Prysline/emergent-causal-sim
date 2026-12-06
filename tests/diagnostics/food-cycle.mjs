@@ -51,7 +51,7 @@ function observeCandidateDecisions(){
    if(st.agents[actor]?.kind!=='human'||hunger<=94)continue;
    foodCandidateDecisions.push({tick,actor,hunger,pick:pick?{id:pick.id,score:pick.score,needChain:pick.decisionContributors?.find(c=>c.kind==='needChain')??null}:null,food,
      classification:!food.length?'absent':recoveryOption(pick)?'selected':'lost',
-     providers:group.map(x=>({provider:x.provider,result:x.result,reasons:x.reasons}))});
+     providers:group.map(x=>({provider:x.provider,result:x.result,legalAlternatives:x.legalAlternatives??null,reasons:x.reasons}))});
  }
 }
 function observeStateHash(){
