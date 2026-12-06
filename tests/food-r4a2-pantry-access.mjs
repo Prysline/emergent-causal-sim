@@ -138,7 +138,8 @@ function until(predicate,label,limit=240){
   const boosted=scored({...supply,decisionProviderId:'food.physicalReplenishment'}),inherited=boosted.decisionContributors.find(x=>x.kind==='needChain');
   assert.equal(inherited?.quality,1);assert.equal(inherited.depth,3);assert.ok(inherited.scoreDelta>0);
   const suppliedProof=inherited.proof.flatMap(x=>x.evidenceRefs);
-  assert.ok(suppliedProof.some(x=>x.key==='knownStorageAssignment'&&a.knownObjectStorageAssignmentIds.includes(x.assignmentId)));
+  assert.ok(suppliedProof.some(x=>x.kind==='knownStorageAssignment'&&x.key===x.assignmentId&&a.knownObjectStorageAssignmentIds.includes(x.assignmentId)),
+    'downstream proof must cite an actual actor-known assignment by its canonical identity');
   assert.ok(suppliedProof.some(x=>x.key==='downstreamContainerObservation'&&x.sourceEventId===memory.sourceEventId));
   assert.equal(E.buildAction(a,boosted)?.mode,'physicalIngredient');
   a.knownObjectStorageAssignmentIds=[];
