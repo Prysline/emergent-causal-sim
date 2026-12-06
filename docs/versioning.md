@@ -86,7 +86,7 @@ Current relevant markers：
 - Furniture Passage Yielding：`furniture-passage-yielding-v1`
 - Perception Visual LOS production composition：`perception-visual-los-v3-runtime-furniture`
 - Perception Visual Sight Samples production composition：`perception-visual-sight-samples-v2-locomotion-posture-guard`
-- Perception Visual Availability production composition：`perception-visual-availability-v5-exposed-cookware`
+- Perception Visual Availability production composition：`perception-visual-availability-v6-coincident-object-point`
 - Activity Continuity：`activity-continuity-v1`
 - Nearby Placement：`nearby-placement-v6-workspace-exclusion`
 - Pickup Interaction Geometry：`pickup-interaction-v3-movable-containment`

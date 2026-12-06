@@ -320,6 +320,34 @@ function eventAncestors(st,id,visited=new Set()){
 }
 
 
+// Diagnostic #6: a legal exposed Meal may share the observer's planar
+// representative point without legal eatFrom contact. Query-only reservation
+// counterfactual isolates the contact/visibility boundary without a fixed story.
+{
+  const {st,a,b,meal}=setup(20261126),pot=st.objects.potA;
+  delete meal.position;delete meal.supportId;meal.containedBy=pot.id;meal.meal.edibleMassGrams=100;
+  delete pot.supportId;pot.position={...a.position};
+  const point=SP.objectPosition(st,pot.id);
+  assert.equal(point.x,a.position.x);assert.equal(point.y,a.position.y);
+  assert.equal(F.exposedMealContainer(st,meal)?.id,pot.id);
+  b.offMap=false;
+  st.reservations['object:'+pot.id]=b.id;
+  const target={kind:'object',id:meal.id};
+  assert.equal(SP.isAtInteraction(st,a,target,'eatFrom'),false);
+  const before=JSON.stringify(st);
+  for(const object of [pot,meal]){
+    const observed=P.classifyObjectPointVisualAvailability(st,a,object);
+    assert.equal(observed.visualAvailable,false);
+    assert.equal(observed.unavailableReason,'coincident-representative-point');
+    assert.equal(observed.orientation,undefined,'no fabricated bearing');
+    assert.ok(Object.isFrozen(observed));
+  }
+  assert.throws(()=>P.directionToward(a.position,point),/distinct observer and target/);
+  assert.equal(E.canSatisfyHunger(a),false,'coincidence does not grant direct relief');
+  assert.ok(!E.candidateIntents(st,a).some(x=>x.intentKind==='satisfyHunger'),'actual soft reconsideration consumer cannot throw or invent an eat option');
+  assert.equal(JSON.stringify(st),before,'point availability and feasibility remain pure');
+}
+
 function fillPlacementSupport(st,id){
   const support=st.furniture[id],entry=SP.supportSurfaceForFurniture(st,support),L=globalThis.SimSurfacePlacement;
   if(!entry)return;
