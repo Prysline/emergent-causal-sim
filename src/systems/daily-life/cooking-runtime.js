@@ -7,10 +7,15 @@
     if(sink!==null&&typeof sink!=='function')throw new Error('Food candidate diagnostic sink must be a function or null');
     foodCandidateDiagnosticSink=sink;
   }
-  function noteFoodCandidateRejection(reason){
-    if(activeFoodCandidateTrace)activeFoodCandidateTrace[reason]=(activeFoodCandidateTrace[reason]||0)+1;
+  // All detail is projected from existing evaluated values, only inside initial choose().
+  function noteFoodDetail(reason,detail={}){
+    if(E.candidateFeasibilityTracing?.())E.noteCandidateFeasibility('foodEvidence',{reason,...detail});
   }
-  function rejectFoodCandidate(reason){noteFoodCandidateRejection(reason);return null;}
+  function noteFoodCandidateRejection(reason,detail={}){
+    if(activeFoodCandidateTrace)activeFoodCandidateTrace[reason]=(activeFoodCandidateTrace[reason]||0)+1;
+    noteFoodDetail(reason,detail);
+  }
+  function rejectFoodCandidate(reason,detail){noteFoodCandidateRejection(reason,detail);return null;}
   function traceFoodProvider(id,provider){
     return function(st,a,priorOptions){
       if(!foodCandidateDiagnosticSink)return provider(st,a,priorOptions);
@@ -42,17 +47,17 @@
   const observedRecipeInputs=items=>items.filter(x=>C.acceptsIngredientType(x.ingredientTypeId)).map(x=>({typeId:x.ingredientTypeId,volume:x.volumeCubicMeters}));
   function candidate(st,a,ingredient,station,pot){
     const context=C.eligible(st,ingredient.id,station.id,{potId:pot.id});
-    if(!context||context.location!=='exposed')return rejectFoodCandidate('cooking.ingredientOrRecipeNotEligible');
+    if(!context||context.location!=='exposed')return rejectFoodCandidate('cooking.ingredientOrRecipeNotEligible',{ingredientId:ingredient.id,stationId:station.id,potId:pot.id,worldCheck:true});
     for(const key of ['object:'+ingredient.id,'object:'+pot.id,'furniture:'+station.id]){
-      if(st.reservations?.[key]&&st.reservations[key]!==a.id)return rejectFoodCandidate('cooking.reserved');
+      if(st.reservations?.[key]&&st.reservations[key]!==a.id)return rejectFoodCandidate('cooking.reserved',{targetKey:key,worldCheck:true});
     }
     const visible=P.classifyObjectPointVisualAvailability(st,a,ingredient);
     const potVisible=P.classifyObjectPointVisualAvailability(st,a,pot);
-    if(visible?.visualAvailable!==true||potVisible?.visualAvailable!==true)return rejectFoodCandidate('cooking.visualUnavailable');
+    if(visible?.visualAvailable!==true||potVisible?.visualAvailable!==true)return rejectFoodCandidate('cooking.visualUnavailable',{ingredientId:ingredient.id,potId:pot.id,ingredientVisible:visible?.visualAvailable===true,potVisible:potVisible?.visualAvailable===true,ingredientReason:visible?.unavailableReason??null,potReason:potVisible?.unavailableReason??null});
     const target=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:station.id},'default');
     const pickup=SP.bestInteractionPositionResult(st,a,{kind:'object',id:ingredient.id},'pickup');
     const receive=SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive');
-    if(![target,pickup,receive].every(result=>Number.isFinite(result?.traversalCost)))return rejectFoodCandidate('cooking.routeUnavailable');
+    if(![target,pickup,receive].every(result=>Number.isFinite(result?.traversalCost)))return rejectFoodCandidate('cooking.routeUnavailable',{ingredientId:ingredient.id,stationId:station.id,potId:pot.id,stationReachable:Number.isFinite(target?.traversalCost),pickupReachable:Number.isFinite(pickup?.traversalCost),receiveReachable:Number.isFinite(receive?.traversalCost)});
     const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,target.traversalCost*1.8),score=Math.max(0,localBase-cost);
     return {id:'cookMeal',ingredientId:ingredient.id,stationId:station.id,potId:pot.id,
       observed:{ingredientId:ingredient.id,potId:pot.id,sourceId:context.sourceId,observedTick:st.tick},
@@ -80,11 +85,13 @@
   const O=window.SimObjectHandling;
   function available(st,a,key){return !st.reservations?.[key]||st.reservations[key]===a.id;}
   function furnitureKnown(st,a,f){
-    if(SP.isAtInteraction(st,a,{kind:'furniture',id:f.id},'default'))return true;
-    if(!f.spatial?.solids?.length||!P.classifyFurnitureVisualSensoryAvailability)return false;
+    if(SP.isAtInteraction(st,a,{kind:'furniture',id:f.id},'default')){noteFoodDetail('furniture.contact',{targetId:f.id,visual:'notEvaluated'});return true;}
+    if(!f.spatial?.solids?.length||!P.classifyFurnitureVisualSensoryAvailability){noteFoodDetail('furniture.visualGeometryUnavailable',{targetId:f.id,contact:false,visual:'notEvaluated'});return false;}
     const sample=P.deriveFurnitureSightSamples(f).targetSamples[0].position;
-    if(sample.x===a.position.x&&sample.y===a.position.y)return false;
-    return P.classifyFurnitureVisualSensoryAvailability(st,a,f)?.visualAvailable===true;
+    if(sample.x===a.position.x&&sample.y===a.position.y){noteFoodDetail('furniture.coincidentPoint',{targetId:f.id,contact:false,visual:'notEvaluated'});return false;}
+    const visual=P.classifyFurnitureVisualSensoryAvailability(st,a,f),known=visual?.visualAvailable===true;
+    noteFoodDetail(known?'furniture.visible':'furniture.visualUnavailable',{targetId:f.id,contact:false,visualReason:visual?.unavailableReason??null});
+    return known;
   }
   function supportCost(st,a,f){
     const contacts=SP.supportContactNodes(st,f.id,a);
@@ -115,15 +122,29 @@
       P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return rejectFoodCandidate('pantry.actorHandsOrPoseUnavailable');
     if(st!==E.getState())return rejectFoodCandidate('pantry.nonLiveState'); // contact inspection is bound to the live Engine state
     const furniture=Object.values(st.furniture||{}).sort((x,y)=>x.id.localeCompare(y.id));
-    const storage=furniture.filter(f=>f.objectContainment===true&&available(st,a,'furniture:'+f.id)&&furnitureKnown(st,a,f))
+    const storage=furniture.filter(f=>{
+      if(f.objectContainment!==true)return false;
+      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('pantry.storageReserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return false;}
+      const known=furnitureKnown(st,a,f);
+      if(!known)noteFoodDetail('pantry.storageEvidenceUnavailable',{targetId:f.id,contents:'notEvaluated'});
+      return known;
+    })
       .map(f=>({f,contact:E.inspectContainedObjects(a,f.id)}))
       .filter(({f,contact})=>{
-        if(contact)return true;
+        if(contact){noteFoodDetail('pantry.storageContact',{targetId:f.id,contents:'contact'});return true;}
         const memory=window.SimContainerKnowledge?.readContainer(st,a,f.id);
-        const eligible=!memory?.fresh||memory.items.some(item=>item.ingredientTypeId);if(!eligible)noteFoodCandidateRejection('pantry.observedNoIngredient');return eligible;
+        const eligible=!memory?.fresh||memory.items.some(item=>item.ingredientTypeId);
+        noteFoodDetail(!memory?'pantry.storageObservationMissing':memory.fresh?'pantry.storageObservationFresh':memory.observedTick==null?'pantry.storageObservationPartial':'pantry.storageObservationStale',{targetId:f.id,observedTick:memory?.observedTick??null,sourceEventId:memory?.sourceEventId??null});
+        if(!eligible)noteFoodCandidateRejection('pantry.observedNoIngredient',{targetId:f.id,observedTick:memory.observedTick,sourceEventId:memory.sourceEventId});return eligible;
       });
     if(!storage.length)return rejectFoodCandidate('pantry.noAvailableKnownStorage');
-    const supports=furniture.filter(f=>f.supportsObjects===true&&f.cookingStation!==true&&available(st,a,'furniture:'+f.id)&&furnitureKnown(st,a,f));
+    const supports=furniture.filter(f=>{
+      if(f.supportsObjects!==true||f.cookingStation===true)return false;
+      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('prep.reserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return false;}
+      const known=furnitureKnown(st,a,f);
+      if(!known)noteFoodDetail('prep.evidenceUnavailable',{targetId:f.id});
+      return known;
+    });
     if(!supports.length)return rejectFoodCandidate('pantry.noAvailableKnownPrepSurface');
     // Query-local lazy costs only: never search routes for an impossible cookware/
     // source/support combination, and never keep results across decisions or ticks.
@@ -134,22 +155,26 @@
       let target;
       for(const pot of C.potsOnStation(st,station.id)){
         const status=O.objectStorageStatus(st,pot);
-        if(!available(st,a,'object:'+pot.id)||!status.withinCapacity||status.count!==0){noteFoodCandidateRejection('pantry.cookwareReservedOrNotEmpty');continue;}
+        if(!available(st,a,'object:'+pot.id)){noteFoodCandidateRejection('pantry.cookwareReservedOrNotEmpty',{potId:pot.id,detail:'reserved',worldCheck:true,visual:'notEvaluated'});continue;}
+        if(!status.withinCapacity){noteFoodCandidateRejection('pantry.cookwareReservedOrNotEmpty',{potId:pot.id,detail:'outsideCapacity',worldCheck:true,visual:'notEvaluated'});continue;}
+        if(status.count!==0){noteFoodCandidateRejection('pantry.cookwareReservedOrNotEmpty',{potId:pot.id,detail:'notEmpty',worldCheck:true,visual:'notEvaluated'});continue;}
         const pos=SP.objectPosition(st,pot.id);
-        if(!pos||(pos.x===a.position.x&&pos.y===a.position.y)||P.classifyObjectPointVisualAvailability(st,a,pot)?.visualAvailable!==true){noteFoodCandidateRejection('pantry.cookwareVisualUnavailable');continue;}
+        if(!pos||(pos.x===a.position.x&&pos.y===a.position.y)){noteFoodCandidateRejection('pantry.cookwareVisualUnavailable',{potId:pot.id,detail:!pos?'positionUnavailable':'coincidentPoint',visual:'notEvaluated'});continue;}
+        const potVisual=P.classifyObjectPointVisualAvailability(st,a,pot);
+        if(potVisual?.visualAvailable!==true){noteFoodCandidateRejection('pantry.cookwareVisualUnavailable',{potId:pot.id,detail:'visualUnavailable',visualReason:potVisual?.unavailableReason??null});continue;}
         target??=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:station.id},'default')||{traversalCost:Infinity};
-        if(!Number.isFinite(target.traversalCost)){noteFoodCandidateRejection('pantry.stationRouteUnavailable');continue;}
-        if(!Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive')?.traversalCost)){noteFoodCandidateRejection('pantry.receiveRouteUnavailable');continue;}
+        if(!Number.isFinite(target.traversalCost)){noteFoodCandidateRejection('pantry.stationRouteUnavailable',{stationId:station.id,potId:pot.id});continue;}
+        if(!Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive')?.traversalCost)){noteFoodCandidateRejection('pantry.receiveRouteUnavailable',{stationId:station.id,potId:pot.id});continue;}
         for(const source of storage)for(const prepFurniture of supports){
           const prep={f:prepFurniture};
           if(source.f.id===prep.f.id)continue;
           // Only a real local inspection may use child identity. Remote selection is an
           // uncertain search for food, independent of the hidden inventory.
-          if(source.contact&&!source.contact.objectIds.some(id=>stagingIngredientEligible(st,a,st.objects[id],source.f.id,station.id,pot.id,prep.f.id))){noteFoodCandidateRejection('pantry.contactNoEligibleIngredient');continue;}
+          if(source.contact&&!source.contact.objectIds.some(id=>stagingIngredientEligible(st,a,st.objects[id],source.f.id,station.id,pot.id,prep.f.id))){noteFoodCandidateRejection('pantry.contactNoEligibleIngredient',{targetId:source.f.id,potId:pot.id,prepId:prep.f.id});continue;}
           const sourceCost=costOnce(sourceCosts,source.f.id,()=>SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:source.f.id},'default')?.traversalCost??Infinity);
-          if(!Number.isFinite(sourceCost)){noteFoodCandidateRejection('pantry.storageRouteUnavailable');continue;}
+          if(!Number.isFinite(sourceCost)){noteFoodCandidateRejection('pantry.storageRouteUnavailable',{targetId:source.f.id,potId:pot.id,prepId:prep.f.id});continue;}
           const prepCost=costOnce(supportCosts,prep.f.id,()=>supportCost(st,a,prep.f));
-          if(!Number.isFinite(prepCost)){noteFoodCandidateRejection('pantry.prepRouteUnavailable');continue;}
+          if(!Number.isFinite(prepCost)){noteFoodCandidateRejection('pantry.prepRouteUnavailable',{targetId:prep.f.id,potId:pot.id,storageId:source.f.id});continue;}
           const distance=SP.manhattan(station.displayAt,prep.f.displayAt);
           const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)+(source.contact?0:4),score=Math.max(0,localBase-Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)-(source.contact?0:4));
           options.push({id:'cookMeal',storageSourceId:source.f.id,sourceId:prep.f.id,stationId:station.id,potId:pot.id,
@@ -178,10 +203,11 @@
   // Generic inspection target, using the same current contact/visual and approach
   // authorities. Query-only: no observation or knowledge mutation during planning.
   function containerInspectionTarget(st,a,id){
-    if(a?.kind!=='human'||a.offMap||a.held||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return null;
+    if(a?.kind!=='human'||a.offMap||a.held||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a)){noteFoodDetail('inspect.actorHandsOrPoseUnavailable',{targetId:id});return null;}
     const target=SP.objectContainerTarget(st,id);
-    if(!target||target.entity.objectContainment!==true||!available(st,a,target.kind+':'+id))return null;
-    if(target.kind==='object'&&(target.entity.portable!==true||target.entity.resourceContainer===true||E.holderOf(id)))return null;
+    if(!target||target.entity.objectContainment!==true){noteFoodDetail('inspect.targetUnavailable',{targetId:id,worldCheck:true});return null;}
+    if(!available(st,a,target.kind+':'+id)){noteFoodDetail('inspect.reserved',{targetId:id,worldCheck:true,visual:'notEvaluated'});return null;}
+    if(target.kind==='object'&&(target.entity.portable!==true||target.entity.resourceContainer===true||E.holderOf(id))){noteFoodDetail('inspect.objectIneligibleOrHeld',{targetId:id,worldCheck:true,visual:'notEvaluated'});return null;}
     const affordance=target.kind==='object'?'pickup':'default',contact=SP.isAtInteraction(st,a,{kind:target.kind,id},affordance);
     let known=contact;
     if(!known){
@@ -191,13 +217,17 @@
         // Without legal contact, a coincident point has no defined visual bearing.
         // Do not manufacture visibility or relax Perception's strict geometry.
         const position=SP.objectPosition(st,id);
-        if(!position||(Math.abs(position.x-a.position.x)<1e-12&&Math.abs(position.y-a.position.y)<1e-12))return null;
-        known=P.classifyObjectPointVisualAvailability(st,a,target.entity)?.visualAvailable===true;
+        if(!position||(Math.abs(position.x-a.position.x)<1e-12&&Math.abs(position.y-a.position.y)<1e-12)){noteFoodDetail(!position?'inspect.positionUnavailable':'inspect.coincidentPoint',{targetId:id,contact:false,visual:'notEvaluated',route:'notEvaluated'});return null;}
+        const visual=P.classifyObjectPointVisualAvailability(st,a,target.entity);
+        known=visual?.visualAvailable===true;
+        noteFoodDetail(known?'inspect.objectVisible':'inspect.objectVisualUnavailable',{targetId:id,contact:false,visualReason:visual?.unavailableReason??null});
       }
     }
-    if(!known)return null;
+    if(!known){noteFoodDetail('inspect.targetEvidenceUnavailable',{targetId:id,contact:false,route:'notEvaluated'});return null;}
     const cost=SP.bestInteractionPositionResult(st,a,{kind:target.kind,id},affordance)?.traversalCost;
-    return Number.isFinite(cost)?{id,kind:target.kind,cost}:null;
+    const reachable=Number.isFinite(cost);
+    noteFoodDetail(reachable?'inspect.reachable':'inspect.routeUnavailable',{targetId:id,contact,affordance,route:reachable?'reachable':'unreachable',cost:reachable?cost:null});
+    return reachable?{id,kind:target.kind,cost}:null;
   }
   // Class assignment is a known purpose, not a live inventory or a physical restriction.
   // Remote cargo and occupied volume are read only from the actor's contact records.
@@ -215,12 +245,13 @@
     for(const record of a.containerObservations||[]){
       if(record.containerKind!=='object'||(sourceId&&record.containerId!==sourceId)||!record.items.some(x=>x.ingredientTypeId))continue;
       const carrier=st.objects?.[record.containerId];
-      if(!carrier?.portable||!carrier.objectContainment||carrier.resourceContainer||carrier.cookingEligible||carrier.canEatFrom||!O.canHoldObject(st,a,carrier))continue;
+      if(!carrier?.portable||!carrier.objectContainment||carrier.resourceContainer||carrier.cookingEligible||carrier.canEatFrom||!O.canHoldObject(st,a,carrier)){noteFoodDetail('unload.carrierIneligible',{targetId:record.containerId,worldCheck:true});continue;}
       const held=a.held===carrier.id;
-      if(!available(st,a,'object:'+carrier.id)||(!held&&E.holderOf(carrier.id)))continue;
+      if(!available(st,a,'object:'+carrier.id)||(!held&&E.holderOf(carrier.id))){noteFoodDetail('unload.carrierReservedOrHeld',{targetId:carrier.id,worldCheck:true});continue;}
       const opportunity=held?{cost:0}:containerInspectionTarget(st,a,carrier.id);
-      if(!opportunity){noteFoodCandidateRejection('unload.carrierNotKnownReachable');continue;}
+      if(!opportunity){noteFoodCandidateRejection('unload.carrierNotKnownReachable',{targetId:carrier.id});continue;}
       const known=K.readContainer(st,a,carrier.id),items=known.recentItems.filter(x=>x.ingredientTypeId);
+      noteFoodDetail(items.length?'unload.recentCargo':'unload.noRecentCargo',{targetId:carrier.id,fresh:known.fresh,observedTick:known.observedTick,sourceEventId:known.sourceEventId});
       if(!items.length){
         if(!held&&!known.fresh){
           const localBase=54,cost=Math.min(18,opportunity.cost*1.2),score=Math.max(0,localBase-cost);
@@ -232,13 +263,13 @@
       }
       for(const assignment of assignments){
         const dest=st.furniture?.[assignment.target.id];
-        if(!dest?.objectContainment||!available(st,a,'furniture:'+dest.id)){noteFoodCandidateRejection('unload.destinationUnavailable');continue;}
+        if(!dest?.objectContainment||!available(st,a,'furniture:'+dest.id)){noteFoodCandidateRejection('unload.destinationUnavailable',{targetId:assignment.target.id,assignmentId:assignment.id,worldCheck:true});continue;}
         const memory=K.readContainer(st,a,dest.id);
         const capacity=S.storageOf(dest).capacityCubicMeters;
         const observedVolume=memory?.fresh?memory.items.reduce((sum,x)=>sum+x.volumeCubicMeters,0):0;
-        if(!items.some(x=>x.volumeCubicMeters<=capacity-observedVolume+Math.max(1e-12,capacity*1e-9))){noteFoodCandidateRejection('unload.observedCapacityInsufficient');continue;}
+        if(!items.some(x=>x.volumeCubicMeters<=capacity-observedVolume+Math.max(1e-12,capacity*1e-9))){noteFoodCandidateRejection('unload.observedCapacityInsufficient',{targetId:dest.id,observedCapacity:memory?.fresh===true,observedTick:memory?.observedTick??null});continue;}
         const route=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:dest.id},'default');
-        if(!Number.isFinite(route?.traversalCost)){noteFoodCandidateRejection('unload.destinationRouteUnavailable');continue;}
+        if(!Number.isFinite(route?.traversalCost)){noteFoodCandidateRejection('unload.destinationRouteUnavailable',{targetId:dest.id});continue;}
         const cost=opportunity.cost+route.traversalCost;
         const localBase=55+Math.min(80,Number(a.needs?.hunger)||0)*.35,scoreCost=Math.min(24,cost*1.2)+(a.needs?.fatigue||0)*.18+(a.needs?.sleepNeed||0)*.12,score=Math.max(0,localBase-Math.min(24,cost*1.2)-(a.needs?.fatigue||0)*.18-(a.needs?.sleepNeed||0)*.12);
         if(score<=0){noteFoodCandidateRejection('unload.nonpositiveScore');if(!enumerate)continue;}
@@ -273,10 +304,16 @@
     if(E.physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true}))return rejectFoodCandidate('supply.workGuard');
     if(priorOptions?priorOptions.some(x=>x.decisionProviderId==='food.physicalUnloading'&&x.score>0):physicalUnloadingOption(st,a))return rejectFoodCandidate('supply.unloadingOptionExists');
     const records=a.containerObservations.map(x=>K.readContainer(st,a,x.containerId));
-    if(records.some(x=>x.recentItems.some(item=>item.ingredientTypeId||item.meal)))return rejectFoodCandidate('supply.recentKnownFood');
+    if(E.candidateFeasibilityTracing?.())for(const record of records)noteFoodDetail(record.fresh?'supply.observationFresh':record.observedTick==null?'supply.observationPartial':'supply.observationStale',{targetId:record.containerId,observedTick:record.observedTick,sourceEventId:record.sourceEventId});
+    if(records.some(x=>{const hasFood=x.recentItems.some(item=>item.ingredientTypeId||item.meal);if(hasFood)noteFoodDetail('supply.recentFoodWitness',{targetId:x.containerId,observedTick:x.observedTick,sourceEventId:x.sourceEventId});return hasFood;}))return rejectFoodCandidate('supply.recentKnownFood');
     if(priorOptions?priorOptions.some(x=>x.id==='eat'||(x.id==='cookMeal'&&x.ingredientId)):(E.canSatisfyHunger(a)||decisionOptionFor(st,a)))return rejectFoodCandidate('supply.directEatOrExposedCookExists');
     const inspected=records.filter(x=>x.containerKind==='furniture'&&x.fresh);
-    const unknown=Object.values(st.furniture||{}).filter(f=>f.objectContainment===true&&!inspected.some(x=>x.containerId===f.id))
+    const unknown=Object.values(st.furniture||{}).filter(f=>{
+      if(f.objectContainment!==true)return false;
+      const fresh=inspected.some(x=>x.containerId===f.id);
+      noteFoodDetail(fresh?'supply.freshInspectionExists':'supply.noFreshInspection',{targetId:f.id});
+      return !fresh;
+    })
       .map(f=>containerInspectionTarget(st,a,f.id)).filter(Boolean)
       .sort((x,y)=>x.cost-y.cost||x.id.localeCompare(y.id));
     if(unknown.length){
@@ -292,7 +329,8 @@
       return enumerate?choices:choices[0].score>0?choices[0]:null;
     }
     const empty=inspected.filter(x=>!x.items.some(item=>item.ingredientTypeId||item.meal));
-    if(!empty.length)return rejectFoodCandidate('supply.noFreshObservedShortage');
+    if(!empty.length)return rejectFoodCandidate('supply.noFreshObservedShortage',{freshInspectedCount:inspected.length});
+    if(E.candidateFeasibilityTracing?.())noteFoodDetail('supply.shortageWitness',{targetIds:empty.map(x=>x.containerId)});
     const options=[];
     for(const sourceId of [...a.knownOffMapIngredientSourceIds].sort()){
       if(a.offMapIngredientExperiences.some(x=>x.sourceId===sourceId&&x.status==='exhausted')){noteFoodCandidateRejection('supply.knownSourceExhausted');continue;}
@@ -312,10 +350,10 @@
         if(carrier.portable!==true||carrier.objectContainment!==true||carrier.resourceContainer===true||carrier.cookingEligible===true||carrier.canEatFrom
           ||!O.canHoldObject(st,a,carrier))continue;
         const target=containerInspectionTarget(st,a,carrier.id);
-        if(!target){noteFoodCandidateRejection('supply.carrierNotKnownReachable');continue;}
+        if(!target){noteFoodCandidateRejection('supply.carrierNotKnownReachable',{targetId:carrier.id});continue;}
         const memory=K.readContainer(st,a,carrier.id),capacity=S.storageOf(carrier).capacityCubicMeters;
         const knownVolume=memory?.fresh?memory.items.reduce((sum,item)=>sum+item.volumeCubicMeters,0):0;
-        if(capacity-knownVolume+1e-12<unitVolume*unitLimit){noteFoodCandidateRejection('supply.observedCapacityInsufficient');continue;}
+        if(capacity-knownVolume+1e-12<unitVolume*unitLimit){noteFoodCandidateRejection('supply.observedCapacityInsufficient',{targetId:carrier.id,observedCapacity:memory?.fresh===true,observedTick:memory?.observedTick??null});continue;}
         const hands=O.handlingForObject(carrier).handsRequired;
         const cost=target.cost+exitCost,localBase=.85*h,scoreCost=Math.min(18,cost*1.2)+n.fatigue*.18+n.sleepNeed*.12+Math.max(0,hands-1)*4,score=Math.max(0,localBase-Math.min(18,cost*1.2)-n.fatigue*.18-n.sleepNeed*.12-Math.max(0,hands-1)*4);
         if(score<=0){noteFoodCandidateRejection('supply.nonpositiveScore');if(!enumerate)continue;}
@@ -342,7 +380,10 @@
   // compatible recipe type sample is used only for intrinsic footprint/fit.
   // Container capacity/emptiness comes from real contact or fresh own memory.
   function observedMealOutputReach(st,a,pot){
-    return F.isExposedCookingMealContainer(pot)&&Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'eatFrom')?.traversalCost);
+    if(!F.isExposedCookingMealContainer(pot)){noteFoodDetail('downstream.outputNotExposed',{potId:pot?.id??null,worldCheck:true,route:'notEvaluated'});return false;}
+    const reachable=Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'eatFrom')?.traversalCost);
+    if(!reachable)noteFoodDetail('downstream.outputRouteUnavailable',{potId:pot.id});
+    return reachable;
   }
   function downstreamCookingEvidenceQuery(st,a){
     const K=window.SimContainerKnowledge,I=window.SimIngredient,S=window.SimObjectStorageVolume,T=window.SimTidyingState;
@@ -356,8 +397,9 @@
           evidence:{kind:'observation',key:'downstreamContainerContact',sourceId:id,observedTick:st.tick}}:
           memory?.fresh?{count:memory.items.length,volume:memory.items.reduce((sum,item)=>sum+item.volumeCubicMeters,0),
             evidence:{kind:'observation',key:'downstreamContainerObservation',sourceId:id,observedTick:memory.observedTick,sourceEventId:memory.sourceEventId}}:null;
+        noteFoodDetail(contact?'downstream.contentsContact':memory?.fresh?'downstream.contentsFresh':!memory?'downstream.contentsMissing':memory.observedTick==null?'downstream.contentsPartial':'downstream.contentsStale',{targetId:id,observedTick:contact?st.tick:memory?.observedTick??null,sourceEventId:contact?null:memory?.sourceEventId??null});
         snapshots.set(id,snapshot);
-      }
+      }else noteFoodDetail('downstream.contentsReused',{targetId:id});
       return snapshots.get(id);
     }
     const recipeSamples=Object.keys(I.TYPES).filter(C.acceptsIngredientType).sort().map(typeId=>{
@@ -366,18 +408,29 @@
     });
     let contexts=null;
     function knownCookingContexts(){
-      if(contexts)return contexts;
+      if(contexts){noteFoodDetail('downstream.contextsReused',{count:contexts.length});return contexts;}
       contexts=[];
-      const supports=furniture.filter(f=>f.supportsObjects===true&&f.cookingStation!==true&&available(st,a,'furniture:'+f.id)&&furnitureKnown(st,a,f));
-      if(!supports.length)return contexts;
+      const supports=furniture.filter(f=>{
+      if(f.supportsObjects!==true||f.cookingStation===true)return false;
+      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('prep.reserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return false;}
+      const known=furnitureKnown(st,a,f);
+      if(!known)noteFoodDetail('prep.evidenceUnavailable',{targetId:f.id});
+      return known;
+    });
+      if(!supports.length){noteFoodDetail('downstream.noKnownPrepSupport');return contexts;}
       for(const station of furniture.filter(f=>f.cookingStation===true&&available(st,a,'furniture:'+f.id))){
         let stationReachable;
         for(const pot of C.potsOnStation(st,station.id)){
-          if(!available(st,a,'object:'+pot.id)||P.classifyObjectPointVisualAvailability(st,a,pot)?.visualAvailable!==true)continue;
+          if(!available(st,a,'object:'+pot.id)){noteFoodDetail('downstream.potReserved',{potId:pot.id,worldCheck:true,visual:'notEvaluated'});continue;}
+          const visual=P.classifyObjectPointVisualAvailability(st,a,pot);
+          if(visual?.visualAvailable!==true){noteFoodDetail('downstream.potVisualUnavailable',{potId:pot.id,visualReason:visual?.unavailableReason??null,contents:'notEvaluated'});continue;}
           const empty=ownContents(pot.id);
-          if(!empty||empty.count!==0||!observedMealOutputReach(st,a,pot))continue;
+          if(!empty){noteFoodDetail('downstream.potOccupancyUnknown',{potId:pot.id,output:'notEvaluated'});continue;}
+          if(empty.count!==0){noteFoodDetail('downstream.observedPotNotEmpty',{potId:pot.id,output:'notEvaluated'});continue;}
+          if(!observedMealOutputReach(st,a,pot))continue;
           stationReachable??=Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:station.id},'default')?.traversalCost);
-          if(!stationReachable||!Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive')?.traversalCost))continue;
+          if(!stationReachable){noteFoodDetail('downstream.stationRouteUnavailable',{stationId:station.id,potId:pot.id,receive:'notEvaluated'});continue;}
+          if(!Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive')?.traversalCost)){noteFoodDetail('downstream.receiveRouteUnavailable',{stationId:station.id,potId:pot.id});continue;}
           contexts.push({station,pot,empty,supports});
         }
       }
@@ -385,30 +438,31 @@
     }
     function storageTarget(id){
       if(!storageTargets.has(id))storageTargets.set(id,containerInspectionTarget(st,a,id));
+      else noteFoodDetail('downstream.storageTargetReused',{targetId:id});
       return storageTargets.get(id);
     }
     function evaluate(storageId,inputs,{requireCapacity=false,plan=null}={}){
-      if(st!==E.getState()||a.held||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return {availability:'unknown'};
+      if(st!==E.getState()||a.held||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a)){noteFoodDetail('downstream.actorContextUnknown');return {availability:'unknown'};}
       const storage=st.furniture?.[storageId],target=storageTarget(storageId);
-      if(!storage||target?.kind!=='furniture')return {availability:'unknown'};
+      if(!storage||target?.kind!=='furniture'){noteFoodDetail('downstream.storageTargetUnknown',{targetId:storageId});return {availability:'unknown'};}
       const capacity=S.storageOf(storage).capacityCubicMeters,tolerance=Math.max(1e-12,capacity*1e-9);
       const snapshot=requireCapacity?ownContents(storageId):null;
-      if(requireCapacity&&!snapshot)return {availability:'unknown'};
+      if(requireCapacity&&!snapshot){noteFoodDetail('downstream.destinationCapacityUnknown',{targetId:storageId});return {availability:'unknown'};}
       const compatible=(inputs||recipeSamples).filter(x=>C.acceptsIngredientType(x.typeId)&&Number.isFinite(x.volume)&&x.volume>0);
-      if(!compatible.length)return {availability:'blocked'};
+      if(!compatible.length){noteFoodDetail('downstream.recipeInputIncompatible',{targetId:storageId});return {availability:'blocked'};}
       const possible=compatible.filter(x=>x.volume+(snapshot?.volume||0)<=capacity+tolerance);
-      if(!possible.length)return {availability:'blocked'};
+      if(!possible.length){noteFoodDetail('downstream.storageVolumeInsufficient',{targetId:storageId,observedCapacity:requireCapacity});return {availability:'blocked'};}
       for(const input of possible){
         const sample=I.createIngredientObject({id:'need-chain-type-sample',typeId:input.typeId,containedBy:'sample'});
-        if(!O.canHoldObject(st,a,sample))continue;
+        if(!O.canHoldObject(st,a,sample)){noteFoodDetail('downstream.inputHandlingUnavailable',{typeId:input.typeId});continue;}
         for(const {station,pot,empty,supports} of knownCookingContexts()){
           if(plan&&(station.id!==plan.stationId||pot.id!==plan.potId))continue;
-          if(!C.cookwareAcceptsInputVolume(station,pot,input.typeId,input.volume))continue;
+          if(!C.cookwareAcceptsInputVolume(station,pot,input.typeId,input.volume)){noteFoodDetail('downstream.cookwareInputIncompatible',{potId:pot.id,stationId:station.id,typeId:input.typeId});continue;}
           for(const prep of supports){
             if(prep.id===storageId||(plan&&prep.id!==plan.sourceId))continue;
-            if(!SP.supportPlacementCells(st,sample,prep.id,{intrinsicOnly:true}).length)continue;
+            if(!SP.supportPlacementCells(st,sample,prep.id,{intrinsicOnly:true}).length){noteFoodDetail('downstream.prepIntrinsicFitUnavailable',{prepId:prep.id,typeId:input.typeId});continue;}
             if(!prepCosts.has(prep.id))prepCosts.set(prep.id,supportCost(st,a,prep));
-            if(!Number.isFinite(prepCosts.get(prep.id)))continue;
+            if(!Number.isFinite(prepCosts.get(prep.id))){noteFoodDetail('downstream.prepRouteUnavailable',{prepId:prep.id});continue;}
             return {availability:'satisfied',evidenceRefs:[
               {kind:'observation',key:'downstreamStorageAvailability',sourceId:storageId,observedTick:st.tick},
               ...(snapshot?[snapshot.evidence]:[]),
@@ -428,8 +482,10 @@
       const assignments=T.knownAssignments(st,a).filter(x=>x.objectClass==='ingredient'&&
         (!assignmentId||x.id===assignmentId)&&(!destinationId||x.target.id===destinationId)).sort((x,y)=>x.id.localeCompare(y.id));
       let unknown=!assignments.length;
+      if(unknown)noteFoodDetail('downstream.noKnownIngredientAssignment',{assignmentId,destinationId});
       for(const assignment of assignments){
         const result=evaluate(assignment.target.id,inputs,{requireCapacity:true});
+        noteFoodDetail('downstream.assignmentResult',{assignmentId:assignment.id,targetId:assignment.target.id,availability:result.availability});
         if(result.availability==='satisfied')return {...result,evidenceRefs:[{kind:'knownStorageAssignment',key:assignment.id,assignmentId:assignment.id},...result.evidenceRefs]};
         if(result.availability==='unknown')unknown=true;
       }
@@ -458,7 +514,9 @@
     return forOption;
   }
   function foodNeedChain(st,a,options){
-    if(a.kind!=='human'||!(a.needs?.hunger>0)||options.some(x=>x.id==='eat'))return null;
+    if(a.kind!=='human'){noteFoodDetail('chain.actorIneligible');return null;}
+    if(!(a.needs?.hunger>0)){noteFoodDetail('chain.noPositiveHunger');return null;}
+    if(options.some(x=>x.id==='eat')){noteFoodDetail('chain.directEatAvailable');return null;}
     const rootId='hunger:satisfyHunger',nodes=[],rootAlternatives=[],stored=[],carried=[],storageInfo=[];
     const branch=(id,alternatives)=>({id,availability:'unmet',alternatives});
     let downstream;
@@ -468,8 +526,10 @@
       const id='food:candidate:'+JSON.stringify([option.decisionProviderId,option.id,component.effect,...['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId'].map(k=>option[k]??null)]);
       nodes.push({id,candidateRef,availability:component.information?'information':'supported'});
       const alternative=[id];
+      if(E.candidateFeasibilityTracing?.())E.noteCandidateFeasibility('downstreamStart',{candidateRef});
       downstream??=downstreamCookingEvidenceQuery(st,a);
       const proof=downstream(option,component),proofId='food:downstream:'+id;
+      if(E.candidateFeasibilityTracing?.())E.noteCandidateFeasibility('downstreamProof',{candidateRef,nodeId:proofId,availability:proof.availability,evidenceRefs:(proof.evidenceRefs||[]).map(x=>({...x}))});
       nodes.push({id:proofId,...proof});
       // Visit evidence before the candidate so unsupported branches cannot
       // transfer motive and do not spend an edge visiting a rejected leaf.
@@ -485,7 +545,7 @@
     if(storageInfo.length){nodes.push(branch('food:storageInformation',storageInfo));stored.push(['food:storageInformation']);}
     if(carried.length){nodes.push(branch('food:carriedIngredient',carried));stored.push(['food:carriedIngredient']);}
     if(stored.length){nodes.push(branch('food:storedIngredient',stored));rootAlternatives.push(['food:storedIngredient']);}
-    if(!rootAlternatives.length)return null;
+    if(!rootAlternatives.length){noteFoodDetail('chain.noFoodCandidate');return null;}
     nodes.push(branch(rootId,rootAlternatives));
     return {rootId,rootMotive:E.baseUtilityForAction(a,'eat'),pressure:a.needs.hunger,nodes};
   }
@@ -500,7 +560,11 @@
   E.validatePhysicalReplenishmentChoice=validatePhysicalReplenishmentChoice;
   E.registerDecisionOptionProvider('food.physicalReplenishment',traceFoodProvider('food.physicalReplenishment',(st,a,prior)=>initialGroup('food.physicalReplenishment',physicalReplenishmentOption(st,a,prior,{enumerate:true}),true)),491);
   E.EMERGENCY_PREEMPTIBLE?.add('inspectContainer');
-  E.registerDecisionOptionProvider('food.cooking',traceFoodProvider('food.cooking',(st,a)=>initialGroup('food.cooking',decisionOptionFor(st,a,{enumerate:true})||pantryDecisionOptionFor(st,a,{enumerate:true}))),490);
+  E.registerDecisionOptionProvider('food.cooking',traceFoodProvider('food.cooking',(st,a)=>{
+    const exposed=decisionOptionFor(st,a,{enumerate:true});
+    if(exposed)noteFoodDetail('pantry.exposedCookingPriority',{pantry:'notEvaluated'});
+    return initialGroup('food.cooking',exposed||pantryDecisionOptionFor(st,a,{enumerate:true}));
+  }),490);
   E.pantryCookingDecisionOption=pantryDecisionOptionFor;
   E.validatePantryCookingChoice=validatePantryCookingChoice;
   E.stagingIngredientEligible=stagingIngredientEligible;

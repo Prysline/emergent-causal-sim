@@ -459,3 +459,39 @@ for(const mode of ['fixed','reserved']){
   assert.equal(a.held,null);assert.notEqual(st.reservations['object:'+ID],a.id);valid(st);
 }
 console.log('R4-A2 real pantry pickup, targeted staging, Cooking and R3/R4-A1 provenance, workspace clearing: ok');
+
+// A real initial decision with a legal pantry inspection opportunity and
+// visible cookware, but no own empty-pot observation. No extra runtime
+// query is made by the diagnostic to establish the missing prerequisite.
+{
+  const {st,a}=reset({singleStorage:true});
+  const pot=st.objects.potA;
+  let location=null;
+  for(const position of SP.interactionPositions(st,{kind:'furniture',id:PANTRY},a,'default')){
+    a.position={...position};
+    if(E.inspectContainedObjects(a,pot.id))continue;
+    for(const facing of facings){
+      a.facing=facing;
+      const plan=choiceFor(st,a);
+      if(plan?.storageSourceId===PANTRY&&plan.observed.storageContact&&plan.potId===pot.id&&E.containerInspectionTarget(st,a,'basketA')){
+        location={position:{...a.position},facing};break;
+      }
+    }
+    if(location)break;
+  }
+  assert.ok(location);
+  delete st.objects[ID];
+  a.needs.hunger=100;
+  const rows=[];
+  E.setCandidateFeasibilityDiagnosticSink(row=>rows.push(row));
+  try{E.tick();}finally{E.setCandidateFeasibilityDiagnosticSink(null);}
+  const trace=rows.find(r=>r.actor===a.id);assert.ok(trace);
+  const candidate=trace.events.find(e=>e.stage==='rawCandidates').candidates.find(c=>c.id==='inspectContainer'&&c.sourceId===PANTRY);
+  assert.ok(candidate,'actual admitted pantry information leaf');
+  assert.ok(trace.events.some(e=>e.stage==='foodEvidence'&&e.reason==='downstream.potOccupancyUnknown'&&e.potId===pot.id));
+  assert.ok(trace.events.some(e=>e.stage==='downstreamProof'&&e.candidateRef===candidate.candidateRef&&e.availability==='unknown'));
+  assert.ok(trace.events.some(e=>e.stage==='candidateDisposition'&&e.candidateRef===candidate.candidateRef&&e.uplift==='noUplift'));
+  assert.equal(SimContainerKnowledge.readContainer(st,a,pot.id),null,'diagnostic cannot create private observation');
+  valid(st);
+}
+console.log('Food candidate feasibility trace: actual missing cookware evidence distinguished from legal information candidate');
