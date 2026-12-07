@@ -9,12 +9,13 @@ const SP=globalThis.SimSpatial,C=globalThis.SimFoodCooking,O=globalThis.SimObjec
 const ID='ingredientA1',PANTRY='pantryA',STATION='stoveA';
 const facings=['north','northEast','east','southEast','south','southWest','west','northWest'];
 let doc;
-function fixture({empty=false}={}){
+function fixture({empty=false,singleStorage=false}={}){
   const authored=JSON.parse(JSON.stringify(A.DEFAULT_WORLD_AUTHORING));
   delete authored.entities.objects.readyMealF0;
   const item=authored.entities.objects[ID];assert.ok(item);
   delete item.position;delete item.supportId;item.containedBy=PANTRY;
   if(empty)delete authored.entities.objects[ID];
+  if(singleStorage)delete authored.furniture.bookshelfA;
   const report=A.validateAuthoring(authored);
   assert.equal(report.ok,true,JSON.stringify(report.errors));
   return authored;
@@ -43,12 +44,111 @@ function localChoice(st,a){
   }
   assert.fail('fixture lacks an actual pantry/observed cooking equipment witness');
 }
+// Real initial decision rather than a forced Action: local observed cooking
+// inherits motive, without creating a persistent goal or pre-relieving Hunger.
+{
+  const {st,a}=reset();
+  const option=localChoice(st,a),before=a.needs.hunger;
+  assert.equal(E.canSatisfyHunger(a),false);
+  E.tick();
+  assert.equal(a.action?.kind,'cookMeal');
+  assert.equal(a.action?.storageSourceId,option.storageSourceId);
+  const evidence=E.currentDecisionEvidence(a),motive=evidence?.contributors.find(c=>c.kind==='needChain');
+  assert.equal(motive?.key,'hunger:satisfyHunger');assert.equal(motive.depth,1);assert.equal(motive.quality,1);
+  assert.ok(motive.scoreDelta>0);assert.ok(a.needs.hunger>=before);
+  assert.ok(motive.evidenceRefs.some(c=>c.key==='cookwareVisualAvailability'));
+  assert.equal(a.activeIntent?.id,a.action.intentId);
+  valid(st);
+}
 function start(st,a,option){
   a.action=E.buildAction(a,option);assert.ok(a.action);E.ensureIntentForAction(st,a);
 }
 function until(predicate,label,limit=240){
   for(let t=0;t<limit;t++){if(predicate())return;E.tick();}
   assert.fail(label+' not reached in '+limit+' real Engine ticks');
+}
+// Real observed downstream proof. Use the existing inspection Action to
+// acquire private empty-pot knowledge, not a fabricated record or live stock.
+{
+  const {st,a}=reset({singleStorage:true}),P=SimPerception,K=SimContainerKnowledge;
+  const pot=st.objects.potA;
+  let location=null;
+  for(const position of SP.interactionPositions(st,{kind:'furniture',id:PANTRY},a,'default')){
+    a.position={...position};
+    if(E.inspectContainedObjects(a,pot.id))continue;
+    for(const facing of facings){
+      a.facing=facing;
+      const plan=choiceFor(st,a);
+      if(plan?.storageSourceId===PANTRY&&plan.observed.storageContact&&plan.potId===pot.id&&E.containerInspectionTarget(st,a,'basketA')){
+        location={position:{...a.position},facing};break;
+      }
+    }
+    if(location)break;
+  }
+  assert.ok(location,'local pantry contact with visible but not locally inspected cookware and known carrier');
+  // Counterfactual initial fixture: same lawful kitchen geometry, no initial
+  // food. Remove the fixture ingredient before any Engine tick/observation.
+  delete st.objects[ID];
+  const inspection=()=>{
+    const raw=(E.physicalReplenishmentOption(st,a,null,{enumerate:true})||[]).find(x=>x.id==='inspectContainer'&&x.sourceId===PANTRY);
+    assert.ok(raw,'actual supply provider offers a legal pantry information leaf');
+    return {...raw,decisionProviderId:'food.physicalReplenishment'};
+  };
+  const scored=option=>E.applyNeedDrivenIntentChains(st,a,[option])[0];
+  a.needs.hunger=100;
+  const unknown=inspection();
+  assert.ok(!scored(unknown).decisionContributors.some(x=>x.kind==='needChain'),'visible cookware without own occupancy evidence is not a supported prerequisite');
+  const contact=SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'pickup');
+  assert.ok(contact?.position);
+  a.position={...contact.position};
+  assert.ok(E.inspectContainedObjects(a,pot.id),'real pot pickup/contact witness');
+  start(st,a,{id:'inspectContainer',sourceId:pot.id,observedTick:st.tick});
+  until(()=>!a.action,'actual empty cookware inspection',20);
+  const memory=K.readContainer(st,a,pot.id);
+  assert.ok(memory?.fresh);assert.deepEqual(memory.items,[]);
+  assert.equal(st.causes[memory.sourceEventId]?.data.actor,a.id);
+  a.position={...location.position};a.facing=location.facing;a.needs.hunger=100;
+  assert.equal(E.inspectContainedObjects(a,pot.id),null);
+  const raw=inspection(),before=JSON.stringify(st),out=scored(raw);
+  assert.equal(JSON.stringify(st),before,'proof query changes neither State nor RNG');
+  const motive=out.decisionContributors.find(x=>x.kind==='needChain');
+  assert.equal(motive?.quality,.75);assert.equal(motive.depth,3);assert.ok(motive.scoreDelta>0);
+  const proof=motive.proof.flatMap(x=>x.evidenceRefs);
+  assert.ok(proof.some(x=>x.key==='downstreamContainerObservation'&&x.sourceId===pot.id&&x.sourceEventId===memory.sourceEventId));
+  assert.ok(proof.some(x=>x.key==='downstreamPrepSupport'));
+  assert.ok(E.buildAction(a,out),'actual selected information target remains legal');
+  // Hidden remote pot cargo cannot rewrite own empty observation or proof.
+  st.objects.hiddenRecipeInput=SimIngredient.createIngredientObject({id:'hiddenRecipeInput',typeId:'A',containedBy:pot.id});
+  assert.deepEqual(scored(raw),out);
+  delete st.objects.hiddenRecipeInput;
+  const capacity=pot.objectStorage.capacityCubicMeters;
+  pot.objectStorage.capacityCubicMeters=.0001;
+  assert.ok(!scored(raw).decisionContributors.some(x=>x.kind==='needChain'),'observed incompatible cookware capacity cannot justify uplift');
+  pot.objectStorage.capacityCubicMeters=capacity;
+  // Actual inspection commits the shortage; then the existing physical supply
+  // provider can produce a supported physical leaf using the very same proof.
+  start(st,a,out);
+  until(()=>!a.action,'real pantry shortage inspection',20);
+  const shortage=K.readContainer(st,a,PANTRY);
+  assert.ok(shortage?.fresh);assert.deepEqual(shortage.items,[]);
+  a.position={...location.position};a.facing=location.facing;
+  Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
+  const supply=(E.physicalReplenishmentOption(st,a,null,{enumerate:true})||[]).find(x=>x.id==='externalSupply');
+  assert.ok(supply,'actual supply leaf after committed shortage');
+  const boosted=scored({...supply,decisionProviderId:'food.physicalReplenishment'}),inherited=boosted.decisionContributors.find(x=>x.kind==='needChain');
+  assert.equal(inherited?.quality,1);assert.equal(inherited.depth,3);assert.ok(inherited.scoreDelta>0);
+  const suppliedProof=inherited.proof.flatMap(x=>x.evidenceRefs);
+  assert.ok(suppliedProof.some(x=>x.kind==='knownStorageAssignment'&&x.key===x.assignmentId&&a.knownObjectStorageAssignmentIds.includes(x.assignmentId)),
+    'downstream proof must cite an actual actor-known assignment by its canonical identity');
+  assert.ok(suppliedProof.some(x=>x.key==='downstreamContainerObservation'&&x.sourceEventId===memory.sourceEventId));
+  assert.equal(E.buildAction(a,boosted)?.mode,'physicalIngredient');
+  a.knownObjectStorageAssignmentIds=[];
+  assert.ok(!scored({...supply,decisionProviderId:'food.physicalReplenishment'}).decisionContributors.some(x=>x.kind==='needChain'));
+  a.knownObjectStorageAssignmentIds=[...st.objectStorageAssignments.filter(x=>x.objectClass==='ingredient').map(x=>x.id)];
+  E.tick();
+  assert.equal(a.action?.kind,'externalSupply','actual initial decision adopts supported supply');
+  assert.equal(E.currentDecisionEvidence(a)?.contributors.find(x=>x.kind==='needChain')?.quality,1);
+  valid(st);
 }
 function ancestors(st,id,seen=new Set()){
   if(!id||seen.has(id))return seen;

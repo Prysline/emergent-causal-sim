@@ -104,6 +104,9 @@ for(const [carrierId,destId,method] of [['basketSmallA','bookshelfA','oneHandHel
   a.knownObjectStorageAssignmentIds=[assignment.id];
   until(()=>a.action?.kind==='transferContainedObjects'&&a.action.autonomous,'normal adopted unload');
   assert.equal(E.currentDecisionEvidence(a)?.action.destinationId,destId);
+  assert.ok(!st.objects.potA);
+  assert.ok(!E.currentDecisionEvidence(a)?.contributors.some(c=>c.kind==='needChain'),
+    'unloading remains a legal local action without observed downstream Cooking capability');
   until(()=>st.objects.cargo1.containedBy===destId&&st.objects.cargo2.containedBy===destId,'two real transfers');
   const transfers=events(st,'objectContainerTransfer');
   assert.equal(transfers.length,2);assert.ok(transfers.every(e=>e.data.method===method));

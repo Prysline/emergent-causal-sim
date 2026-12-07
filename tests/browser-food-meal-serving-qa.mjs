@@ -163,6 +163,42 @@ assert.equal(seated.atIntake?.kind,'sitting',JSON.stringify(seated));
 assert.equal(seated.atIntake?.slotId,seated.sitSlot,JSON.stringify(seated));
 assert.equal(seated.atIntake?.contact,true,JSON.stringify(seated));
 assert.deepEqual(seated.issues,[]);
+// Real initial decision + resident projection, using actual contact/visual
+// witness. No fabricated Decision Evidence or forced action.
+const inherited=await page.evaluate(()=>{
+  const E=window.SimEngine,SP=window.SimSpatial;
+  E.reset(20261125);
+  const st=E.getState(),a=st.agents.zhen,item=st.objects.ingredientA1;
+  delete st.objects.readyMealF0;
+  delete item.position;delete item.supportId;item.containedBy='pantryA';
+  for(const other of Object.values(st.agents))if(other.id!==a.id)other.offMap=true;
+  Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
+  a.action=null;a.activeIntent=null;
+  let witnessed=false;
+  for(const position of SP.interactionPositions(st,{kind:'furniture',id:'pantryA'},a,'default')){
+    a.position={...position};
+    for(const facing of ['north','northEast','east','southEast','south','southWest','west','northWest']){
+      a.facing=facing;
+      const option=E.pantryCookingDecisionOption(st,a);
+      if(option?.storageSourceId==='pantryA'&&option.observed.storageContact){witnessed=true;break;}
+    }
+    if(witnessed)break;
+  }
+  if(!witnessed)return {failure:'no legal pantry/cookware witness'};
+  E.tick();
+  const evidence=E.currentDecisionEvidence(a);
+  return {kind:a.action?.kind,motive:evidence?.contributors.find(c=>c.kind==='needChain'),
+    explanation:E.residentActionExplanation(st,a),issues:window.SimValidator.validateState(st).issues.map(x=>x.code)};
+});
+assert.equal(inherited.kind,'cookMeal',JSON.stringify(inherited));
+assert.equal(inherited.motive?.key,'hunger:satisfyHunger');assert.equal(inherited.motive?.quality,1);
+assert.match(inherited.explanation,/目前不能直接進食/);assert.deepEqual(inherited.issues,[]);
+await page.evaluate(()=>{
+  const node=document.createElement('button');
+  node.dataset.entity='agent:zhen';node.hidden=true;document.body.appendChild(node);node.click();node.remove();
+});
+await page.waitForSelector('[data-v1140-player-explanation]');
+assert.match(await page.locator('[data-v1140-player-explanation]').innerText(),/目前不能直接進食/);
 assert.deepEqual(pageErrors,[],'Browser must not report uncaught errors');
 await browser.close();
 console.log('Browser Food Meal Serving v1 canonical Inspector and map projection QA: ok');

@@ -11,7 +11,7 @@ const APP_VERSION=globalThis.SimRelease.VERSION;
 const RESOURCES_VERSION='11.68.0-movable-object-cargo';
 const ROUTE_VERSION='11.38.0-carried-handling-risk';
 const LOCOMOTION_VERSION='11.50.1-prone-transition-burden';
-const DELIBERATION_VERSION='11.48.1-sleep-perception-approach';
+const DELIBERATION_VERSION=W.DELIBERATION_SCHEMA_VERSION;
 const floor=(st,x,y)=>SP.normalizeNode(st,{x,y},'floor');
 const coords=route=>(route?.path||[]).map(node=>[node.x,node.y,node.z??0,node.surfaceId||'floor']);
 const objectiveFacts=route=>({traversalCost:route.traversalCost,travelTime:route.travelTime,handlingExposure:route.handlingExposure,handlingRisk:route.handlingRisk});

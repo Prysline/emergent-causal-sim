@@ -2,7 +2,8 @@
   const E=window.SimEngine,W=window.SimWorld,SP=window.SimSpatial;if(!E||!W||!SP)return;
   if(typeof SP.releaseHeldObjectNearby!=='function')throw new Error('systems/intent/deliberation.js requires Spatial nearby placement lifecycle.');
   const T=window.SimCharacterTraits;if(!T?.value)throw new Error('Deliberation requires Character Traits contract.');
-  const VERSION=W.DELIBERATION_SCHEMA_VERSION||'11.48.1-sleep-perception-approach';
+  const VERSION=W.DELIBERATION_SCHEMA_VERSION;
+  if(!VERSION)throw new Error('Deliberation requires canonical schema version');
   const SOFT_SWITCH_MARGIN=14,MIN_INTENT_HOLD_TICKS=2;
   const ROUTE_CONTENTS_RISK_WEIGHT_MAX=8,ROUTE_DROP_RISK_WEIGHT_MAX=4;
   function routePreferenceForAction(st,a,action=a?.action){

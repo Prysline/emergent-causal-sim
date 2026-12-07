@@ -109,6 +109,13 @@
     if(!action||!evidence)return '';
     if(a?.activeIntent?.kind==='respondSocialBid')return '';
     const contributors=evidence.contributors||[],find=(kind,key)=>contributors.find(c=>c?.kind===kind&&c?.key===key),value=(kind,key)=>Number(find(kind,key)?.value)||0,intentKind=evidence.source?.intentKind||a?.activeIntent?.kind||null;
+    const chain=find('needChain','hunger:satisfyHunger');
+    if(chain){
+      if(action.kind==='cookMeal')return chain.quality===.75?'因為肚子餓了，需要先確認是否有能料理的食材。':'因為肚子餓了，目前不能直接進食，先準備餐點。';
+      if(action.kind==='transferContainedObjects')return '因為肚子餓了，目前需要先將已知食材存入收納處，以便後續料理。';
+      if(action.kind==='externalSupply'&&action.mode==='physicalIngredient')return '因為肚子餓了，依已知短缺及補給來源先取得食材。';
+      if(action.kind==='inspectContainer')return '因為肚子餓了，需要先確認食物相關的收納資訊。';
+    }
     if(action.kind==='externalSupply'&&action.mode==='physicalIngredient'&&find('observation','containerFoodShortage'))return '因為肚子餓了，依自己先前檢視的收納資訊判斷需要外出取得食材。';
     if(action.kind==='transferContainedObjects'&&action.autonomous&&find('observation','unloadingCargo'))return '因為知道搬運籃內有食材，準備存入自己知道的收納處。';
     if(action.kind==='inspectContainer'&&find('observation','unloadingCargoStale'))return '因為需要重新確認搬運籃內的食材。';
