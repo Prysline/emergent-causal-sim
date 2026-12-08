@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.90.0 — 3B Known Fixed Target Inspection
+
+Known fixed containment Furniture may be approached using the actor's own full contact inspection history or authored known storage assignment, independent of 32-tick content freshness. Current contact/visual evidence remains valid; unknown or stale contents are not new observations. Pantry, physical replenishment inspection and downstream storage evidence use the same query-local resolver; the existing builder revalidates and actual contact commits observations. Physical Replenishment v5 and Cooking Preparation v2 mark the consumer changes. No persistent position memory, movable tracking, geometry, freshness, solver, scoring formula or 2A change. See [contract](docs/food-r4b-autonomous-supply.md).
+
 ## 11.89.0 — Need-driven Intent Chain v1
 
 Initial Deliberation transfers an unavailable positive Need's bounded motive through query-local, evidence-supported domain prerequisite/effect alternatives to legal Decision Options before score filtering and per-provider target ranking. Food is the first consumer. Existing legality, provider policy priorities, direct local queries and return continuation are unchanged; selected initial target identity is revalidated against legal enumeration rather than the former local-score winner. Indirect Food uplift requires current observed downstream storage, cookware and prep evidence; no hidden inventory, new persistent goal/queue, knowledge system, Action execution phase or hook. No extra RNG draw for enumerating alternatives. Deliberation/Decision Evidence advances to 11.89.0-need-chain-evidence; Physical Replenishment v4 changes initial scoring and legal target validation. R4-C2 work guards and emergency/soft reconsideration stay unchanged. See [contract](docs/need-driven-intent-chain.md).
@@ -27,7 +31,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.89.0-need-driven-intent-chain`。
+目前 runtime marker：`11.90.0-known-fixed-storage`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
