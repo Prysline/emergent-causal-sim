@@ -84,14 +84,34 @@
   }
   const O=window.SimObjectHandling;
   function available(st,a,key){return !st.reservations?.[key]||st.reservations[key]===a.id;}
-  function furnitureKnown(st,a,f){
-    if(SP.isAtInteraction(st,a,{kind:'furniture',id:f.id},'default')){noteFoodDetail('furniture.contact',{targetId:f.id,visual:'notEvaluated'});return true;}
+  function furnitureCurrentEvidence(st,a,f,contact=SP.isAtInteraction(st,a,{kind:'furniture',id:f.id},'default')){
+    if(contact){noteFoodDetail('furniture.contact',{targetId:f.id,visual:'notEvaluated'});return 'contact';}
     if(!f.spatial?.solids?.length||!P.classifyFurnitureVisualSensoryAvailability){noteFoodDetail('furniture.visualGeometryUnavailable',{targetId:f.id,contact:false,visual:'notEvaluated'});return false;}
     const sample=P.deriveFurnitureSightSamples(f).targetSamples[0].position;
     if(sample.x===a.position.x&&sample.y===a.position.y){noteFoodDetail('furniture.coincidentPoint',{targetId:f.id,contact:false,visual:'notEvaluated'});return false;}
     const visual=P.classifyFurnitureVisualSensoryAvailability(st,a,f),known=visual?.visualAvailable===true;
     noteFoodDetail(known?'furniture.visible':'furniture.visualUnavailable',{targetId:f.id,contact:false,visualReason:visual?.unavailableReason??null});
-    return known;
+    return known?'visual':null;
+  }
+  function furnitureKnown(st,a,f){return !!furnitureCurrentEvidence(st,a,f);}
+  // Fixed storage only: existing private evidence authorizes an approach, not
+  // current contents, reservation, accessibility or a movable object's location.
+  function fixedStorageEvidence(st,a,f,contact){
+    if(f?.objectContainment!==true)return null;
+    const current=furnitureCurrentEvidence(st,a,f,contact);
+    if(current)return {kind:'observation',key:'storageAvailability',role:'evidence',sourceId:f.id,observedTick:st.tick,locationEvidence:current};
+    const K=window.SimContainerKnowledge,T=window.SimTidyingState;
+    if((a.containerObservations!==undefined&&!K)||(a.knownObjectStorageAssignmentIds?.length&&!T))throw new Error('Fixed storage evidence requires existing knowledge owners');
+    const record=K?.readContainer(st,a,f.id),event=record?.sourceEventId&&st.causes?.[record.sourceEventId];
+    if(record?.containerKind==='furniture'&&Number.isSafeInteger(record.observedTick)&&record.observedTick>=0&&record.observedTick<=st.tick&&
+      event?.tick===record.observedTick&&event.data?.actor===a.id&&event.data?.sourceId===f.id&&event.data?.action==='inspectContainer'){
+      noteFoodDetail('furniture.knownInspectionHistory',{targetId:f.id,observedTick:record.observedTick,sourceEventId:record.sourceEventId});
+      return {kind:'observation',key:'fixedStorageInspectionHistory',role:'evidence',sourceId:f.id,observedTick:record.observedTick,sourceEventId:record.sourceEventId};
+    }
+    const assignment=T?.knownAssignments(st,a).filter(x=>x.target?.kind==='furniture'&&x.target.id===f.id&&x.mode==='contain').sort((x,y)=>x.id.localeCompare(y.id))[0];
+    if(!assignment)return null;
+    noteFoodDetail('furniture.knownStorageAssignment',{targetId:f.id,assignmentId:assignment.id});
+    return {kind:'knownStorageAssignment',key:assignment.id,role:'evidence',assignmentId:assignment.id,sourceId:f.id};
   }
   function supportCost(st,a,f){
     const contacts=SP.supportContactNodes(st,f.id,a);
@@ -122,14 +142,13 @@
       P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return rejectFoodCandidate('pantry.actorHandsOrPoseUnavailable');
     if(st!==E.getState())return rejectFoodCandidate('pantry.nonLiveState'); // contact inspection is bound to the live Engine state
     const furniture=Object.values(st.furniture||{}).sort((x,y)=>x.id.localeCompare(y.id));
-    const storage=furniture.filter(f=>{
-      if(f.objectContainment!==true)return false;
-      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('pantry.storageReserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return false;}
-      const known=furnitureKnown(st,a,f);
-      if(!known)noteFoodDetail('pantry.storageEvidenceUnavailable',{targetId:f.id,contents:'notEvaluated'});
-      return known;
+    const storage=furniture.flatMap(f=>{
+      if(f.objectContainment!==true)return [];
+      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('pantry.storageReserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return [];}
+      const evidence=fixedStorageEvidence(st,a,f);
+      if(!evidence){noteFoodDetail('pantry.storageEvidenceUnavailable',{targetId:f.id,contents:'notEvaluated'});return [];}
+      return [{f,evidence,contact:E.inspectContainedObjects(a,f.id)}];
     })
-      .map(f=>({f,contact:E.inspectContainedObjects(a,f.id)}))
       .filter(({f,contact})=>{
         if(contact){noteFoodDetail('pantry.storageContact',{targetId:f.id,contents:'contact'});return true;}
         const memory=window.SimContainerKnowledge?.readContainer(st,a,f.id);
@@ -179,9 +198,9 @@
           const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)+(source.contact?0:4),score=Math.max(0,localBase-Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)-(source.contact?0:4));
           options.push({id:'cookMeal',storageSourceId:source.f.id,sourceId:prep.f.id,stationId:station.id,potId:pot.id,
             observed:{storageSourceId:source.f.id,sourceId:prep.f.id,potId:pot.id,observedTick:st.tick,storageContact:!!source.contact},
-            score,needChainScore:{localBase,cost,effect:'meal',information:!source.contact},prepDistance:distance,why:['已接觸或觀察到可到達的固定收納處及料理設備','到場檢視後才決定是否取出可料理食材'],
+            score,needChainScore:{localBase,cost,effect:'meal',information:!source.contact},prepDistance:distance,why:['已知可到達的固定收納處及已觀察到的料理設備','到場檢視後才決定是否取出可料理食材'],
             decisionContributors:[
-              {kind:'observation',key:'storageAvailability',role:'evidence',sourceId:source.f.id,observedTick:st.tick},
+              source.evidence,
               {kind:'observation',key:'cookwareVisualAvailability',role:'evidence',objectId:pot.id,observedTick:st.tick},
               {kind:'need',key:'hunger',role:'motivation',value:Number(a.needs?.hunger)||0},
               {kind:'spatial',key:'storageTraversalCost',role:'cost',value:sourceCost}
@@ -209,10 +228,10 @@
     if(!available(st,a,target.kind+':'+id)){noteFoodDetail('inspect.reserved',{targetId:id,worldCheck:true,visual:'notEvaluated'});return null;}
     if(target.kind==='object'&&(target.entity.portable!==true||target.entity.resourceContainer===true||E.holderOf(id))){noteFoodDetail('inspect.objectIneligibleOrHeld',{targetId:id,worldCheck:true,visual:'notEvaluated'});return null;}
     const affordance=target.kind==='object'?'pickup':'default',contact=SP.isAtInteraction(st,a,{kind:target.kind,id},affordance);
-    let known=contact;
-    if(!known){
-      if(target.kind==='furniture')known=furnitureKnown(st,a,target.entity);
-      else{
+    let evidence=null,known=contact;
+    if(target.kind==='furniture'){
+      evidence=fixedStorageEvidence(st,a,target.entity,contact);known=!!evidence;
+    }else if(!known){
         // Ground pickup can require a different posture even on the same node.
         // Without legal contact, a coincident point has no defined visual bearing.
         // Do not manufacture visibility or relax Perception's strict geometry.
@@ -221,13 +240,12 @@
         const visual=P.classifyObjectPointVisualAvailability(st,a,target.entity);
         known=visual?.visualAvailable===true;
         noteFoodDetail(known?'inspect.objectVisible':'inspect.objectVisualUnavailable',{targetId:id,contact:false,visualReason:visual?.unavailableReason??null});
-      }
     }
     if(!known){noteFoodDetail('inspect.targetEvidenceUnavailable',{targetId:id,contact:false,route:'notEvaluated'});return null;}
     const cost=SP.bestInteractionPositionResult(st,a,{kind:target.kind,id},affordance)?.traversalCost;
     const reachable=Number.isFinite(cost);
     noteFoodDetail(reachable?'inspect.reachable':'inspect.routeUnavailable',{targetId:id,contact,affordance,route:reachable?'reachable':'unreachable',cost:reachable?cost:null});
-    return reachable?{id,kind:target.kind,cost}:null;
+    return reachable?{id,kind:target.kind,cost,...(evidence?{evidence}:{})}:null;
   }
   // Class assignment is a known purpose, not a live inventory or a physical restriction.
   // Remote cargo and occupied volume are read only from the actor's contact records.
@@ -322,7 +340,8 @@
         return {id:'inspectContainer',sourceId:t.id,observedTick:st.tick,score,needChainScore:{localBase,cost,effect:'storageInformation',information:true},
           why:['需要確認已知收納處的食物資訊'],
           decisionContributors:[{kind:'need',key:'hunger',value:n.hunger,role:'motivation'},
-            {kind:'observation',key:'containerKnowledgeUnknownOrStale',sourceId:t.id,observedTick:st.tick,role:'evidence'},
+            {kind:'observation',key:'containerKnowledgeUnknownOrStale',sourceId:t.id,role:'evidence'},
+            t.evidence,
             {kind:'spatial',key:'storageTraversalCost',value:t.cost,role:'cost'}]};
       });
       if(choices[0].score<=0)noteFoodCandidateRejection('supply.inspectionNonpositiveScore');
@@ -464,7 +483,7 @@
             if(!prepCosts.has(prep.id))prepCosts.set(prep.id,supportCost(st,a,prep));
             if(!Number.isFinite(prepCosts.get(prep.id))){noteFoodDetail('downstream.prepRouteUnavailable',{prepId:prep.id});continue;}
             return {availability:'satisfied',evidenceRefs:[
-              {kind:'observation',key:'downstreamStorageAvailability',sourceId:storageId,observedTick:st.tick},
+              target.evidence.key==='storageAvailability'?{...target.evidence,key:'downstreamStorageAvailability'}:target.evidence,
               ...(snapshot?[snapshot.evidence]:[]),
               {kind:'observation',key:'downstreamCookwareAvailability',objectId:pot.id,stationId:station.id,observedTick:st.tick},
               empty.evidence,
@@ -551,7 +570,7 @@
   }
   E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v4';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v5';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',traceFoodProvider('food.physicalUnloading',(st,a)=>initialGroup('food.physicalUnloading',physicalUnloadingOption(st,a,{enumerate:true}),true)),490.5);
@@ -571,6 +590,6 @@
   E.registerActionLabelResolver('food.cooking',(st,a)=>a.action?.kind==='cookMeal'?'料理・'+(a.action.phase==='cooking'?'持續加熱中':a.action.phase==='toPot'?'將食材放入鍋具':a.action.phase==='toStorage'?'前往收納處檢視食材':a.action.phase==='stageIngredient'?'搬運食材至指定檯面':a.action.phase==='prepareWorkspace'?'確認／清理備料檯面':a.action.phase==='returnForIngredient'?'返回收納處拿取食材':'準備料理'):null,490);
   E.EMERGENCY_PREEMPTIBLE?.add('cookMeal');
   E.COOKING_VERSION=C.VERSION;
-  E.COOKING_PREPARATION_VERSION='cooking-preparation-v1-workspace-clearing';
+  E.COOKING_PREPARATION_VERSION='cooking-preparation-v2-known-fixed-storage';
   E.cookingDecisionOption=decisionOptionFor;
 })();
