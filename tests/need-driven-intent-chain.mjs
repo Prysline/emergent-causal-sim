@@ -65,3 +65,58 @@ const tie=E.applyNeedDrivenIntentChains(st,a,[
 ]);
 assert.deepEqual(tie.map(x=>x.id),['first']);
 console.log('Need-driven Intent Chain: bounded generic dependencies and Food initial-score boundary ok');
+// Trace actual initial Deliberation through the production Engine, not a second
+// evaluation. Use a controlled provider whose distinct raw refs share an id.
+E.registerDecisionOptionProvider('test.diagnosticFixture',(_st,actor)=>actor.id==='zhen'?[
+  {...group('rest',20,20,0,'test.trace.main'),decisionProviderId:'test.diagnosticFixture'},
+  {...group('rest',5,5,0,'test.trace.main'),decisionProviderId:'test.diagnosticFixture'},
+  {...group('rest',6,6,0,'test.trace.main'),decisionProviderId:'test.diagnosticFixture'},
+  {...group('rest',0,0,0,'test.trace.cutoff'),decisionProviderId:'test.diagnosticFixture'},
+  {...group('rest',1,1,0,'test.trace.main'),decisionProviderId:'test.diagnosticFixture'}
+]:null);
+E.registerNeedDrivenIntentChainProvider('test.diagnosticFixture',(_st,_actor,options)=>{
+ const refs=options.map((o,i)=>o.decisionProviderId==='test.diagnosticFixture'?i:null).filter(i=>i!==null);
+ if(!refs.length)return null;
+ return {rootId:'test:diagnostic',rootMotive:10,pressure:10,nodes:[
+   branch('test:diagnostic',[['zeroDelta'],['unknown','unknownLeaf'],['blocked','blockedLeaf'],['loser']]),
+   leaf('zeroDelta',refs[0]),n('unknown','unknown'),leaf('unknownLeaf',refs[1]),
+   n('blocked','blocked'),leaf('blockedLeaf',refs[2]),leaf('loser',refs[4])
+ ]};
+});
+function runInitialTrace(enabled){
+ E.reset(20260911);
+ const state=E.getState();state.agents.zhen.needs.hunger=100;
+ const rows=[];
+ if(enabled)E.setCandidateFeasibilityDiagnosticSink(row=>rows.push(row));
+ try{E.tick();}finally{E.setCandidateFeasibilityDiagnosticSink(null);}
+ return {state:JSON.stringify(state),rows};
+}
+const traceOff=runInitialTrace(false),traceOn=runInitialTrace(true);
+assert.equal(traceOn.state,traceOff.state,'trace must preserve entire State and RNG');
+const trace=traceOn.rows.find(r=>r.actor==='zhen');
+assert.ok(trace,'actual initial decision must be observed');
+const raw=trace.events.find(e=>e.stage==='rawCandidates').candidates;
+const refs=raw.filter(x=>x.provider==='test.diagnosticFixture').map(x=>x.candidateRef);
+assert.equal(refs.length,5);
+const dispositions=refs.map(ref=>trace.events.find(e=>e.stage==='candidateDisposition'&&e.candidateRef===ref));
+assert.equal(dispositions[0].uplift,'zeroScoreDelta');
+assert.equal(dispositions[0].disposition,'admitted');
+assert.equal(dispositions[1].uplift,'noUplift');
+assert.equal(dispositions[2].uplift,'noUplift');
+assert.equal(dispositions[3].disposition,'scoreCutoff');
+assert.equal(dispositions[4].uplift,'positiveDelta');
+assert.equal(dispositions[4].disposition,'groupEliminated');
+assert.equal(dispositions[4].winnerRef,refs[0]);
+const visits=trace.events.filter(e=>e.stage==='proofVisit'&&e.rootId==='test:diagnostic');
+assert.ok(visits.some(e=>e.nodeId==='unknown'&&e.availability==='unknown'));
+assert.ok(visits.some(e=>e.nodeId==='blocked'&&e.availability==='blocked'));
+assert.ok(!visits.some(e=>e.nodeId==='unknownLeaf'||e.nodeId==='blockedLeaf'),'short-circuited leaves are not evaluated');
+const final=trace.events.find(e=>e.stage==='finalRanking').candidates;
+assert.ok(final.some(c=>c.candidateRef===refs[0]));
+assert.ok(!final.some(c=>refs.slice(1).includes(c.candidateRef)));
+assert.equal(final.filter(c=>c.disposition==='candidateSelected').length,1);
+assert.ok(trace.events.some(e=>e.stage==='directEat'));
+assert.ok(trace.events.some(e=>e.stage==='directEatEvidence'));
+assert.ok(trace.events.some(e=>e.stage==='providerAdmission'&&e.id==='test.diagnosticFixture'&&e.candidateRefs.length===5));
+assert.throws(()=>E.setCandidateFeasibilityDiagnosticSink({}),/diagnostic sink/);
+console.log('Candidate feasibility trace: initial identity, proof, ranking and State/RNG neutrality ok');

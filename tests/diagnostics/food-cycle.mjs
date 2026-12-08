@@ -29,11 +29,14 @@ fs.mkdirSync(out,{recursive:true});
 const report={mode,seed,requestedTicks:ticks,sha:process.env.GITHUB_SHA??null,release:SimRelease.VERSION,authoring:A.VERSION,initialValidation:V.validateState(st),initialFood:[],initialSourceUnits:st.offMapIngredientSources[sourceId].availableUnits,events:[],decisions:[],samples:[],eventGaps:[],counts:{},actions:{},intakeGrams:{},hunger94Ticks:{},abortReasons:{},chains:[],failure:null};
 const traceEnabled=process.env.FOOD_CANDIDATE_TRACE==='1',hashEnabled=process.env.FOOD_CYCLE_HASHES==='1';
 const seen=new Set(),eventMap=new Map(),decisionSeen=new Set();
-const candidateTraces=[],foodCandidateDecisions=[],stateHashes=[];
+const candidateTraces=[],foodCandidateDecisions=[],stateHashes=[],feasibilityDecisions=[];
 if(traceEnabled){
  assert.equal(typeof E.setFoodCandidateDiagnosticSink,'function','trace-enabled runtime must expose the opt-in observer');
  E.setFoodCandidateDiagnosticSink(row=>candidateTraces.push(row));
  report.candidateTraces=candidateTraces;report.foodCandidateDecisions=foodCandidateDecisions;
+ assert.equal(typeof E.setCandidateFeasibilityDiagnosticSink,'function','trace-enabled runtime must expose scoped initial-decision evidence');
+ E.setCandidateFeasibilityDiagnosticSink(row=>{if(row.actorKind==='human'&&row.hunger>94)feasibilityDecisions.push(row);});
+ report.feasibilityDecisions=feasibilityDecisions;
 }
 if(hashEnabled)report.stateHashes=stateHashes;
 let traceCursor=0;
@@ -104,8 +107,55 @@ function summary(){
  const m=report.materialLedger;m.unexplainedGrams=m.initialGrams+m.acquiredGrams-m.consumedGrams-m.finalGrams-m.cookingOutflowGrams;
  return {mode,seed,tick:st.tick,sourceUnits:report.finalSourceUnits,acquisitions:acquired.length,returns:returns.length,transfers:transfers.length,cooks:cooked.length,intakeGrams:report.intakeGrams,completeChains:report.chains.filter(c=>c.causalComplete).length,materialLedger:m,eventGaps:report.eventGaps,hunger94Ticks:report.hunger94Ticks,abortReasons:report.abortReasons,catWitness:report.catWitness,failure:report.failure,initialValidation:report.initialValidation.issueCount,finalValidation:report.finalValidation?.issueCount};
 }
+// Developer-only projections from the recorded initial decision; no Engine query.
+function summarizeFeasibility(){
+ const counts={},absenceEvidence={},lossEvidence={},foodDispositions={},foodUplift={},downstreamAvailability={},proofLimits={},notEvaluatedByRoot={},witnesses={};
+ const isFood=x=>recoveryOption({...x,decisionProviderId:x.provider});
+ for(const row of feasibilityDecisions){
+   const raw=row.events.find(e=>e.stage==='rawCandidates')?.candidates||[];
+   const final=row.events.find(e=>e.stage==='finalRanking')?.candidates||[];
+   const foodRaw=raw.filter(isFood),foodFinal=final.filter(isFood),refs=new Set(foodRaw.map(x=>x.candidateRef));
+   const classification=!foodRaw.length?'candidateAbsent':!foodFinal.length?'allFoodEliminated':isFood(final[0])?'candidateSelected':'candidateLost';
+   inc(counts,classification);
+   const evidenceKeys=new Set();
+   for(const event of row.events){
+     if((event.stage==='foodEvidence'||event.stage==='directEatEvidence')&&event.reason){
+       const key=(event.provider?event.provider+':':'')+event.reason+(event.detail?':'+event.detail:'');
+       evidenceKeys.add(key);
+       if(!witnesses[key])witnesses[key]={tick:row.tick,actor:row.actor,...event};
+     }
+     if(event.stage==='candidateDisposition'&&refs.has(event.candidateRef)){
+       inc(foodDispositions,event.disposition);inc(foodUplift,event.uplift);
+     }
+     if(event.stage==='downstreamProof'&&refs.has(event.candidateRef))inc(downstreamAvailability,event.availability);
+     if(event.stage==='proofLimit')inc(proofLimits,event.reason);
+   }
+   for(const key of evidenceKeys){
+     if(classification==='candidateAbsent'||classification==='allFoodEliminated')inc(absenceEvidence,key);
+     else if(classification==='candidateLost')inc(lossEvidence,key);
+   }
+   const visited=new Map();
+   for(const event of row.events)if(event.stage==='proofVisit'){
+     const set=visited.get(event.rootId)||new Set();set.add(event.nodeId);visited.set(event.rootId,set);
+   }
+   // A domain node can be computed but not visited by the bounded solver.
+   // Keep these distinct from actual Unknown or Blocked results.
+   row.notEvaluatedNodes=[];
+   for(const root of row.events.filter(e=>e.stage==='proofRoot'&&e.result==='declared')){
+     const seen=visited.get(root.rootId)||new Set();
+     for(const node of root.nodes)if(!seen.has(node.id)){
+       row.notEvaluatedNodes.push({rootId:root.rootId,nodeId:node.id,candidateRef:node.candidateRef});
+       inc(notEvaluatedByRoot,root.rootId);
+     }
+   }
+ }
+ return {counts,absenceEvidence,lossEvidence,foodDispositions,foodUplift,downstreamAvailability,proofLimits,notEvaluatedByRoot,witnesses};
+}
 function flush(){
- const s=summary();fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));console.log('R4C1 '+JSON.stringify(s));
+ const s=summary();
+ if(traceEnabled)report.feasibilitySummary=summarizeFeasibility();
+ fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));console.log('R4C1 '+JSON.stringify(s));
+ if(traceEnabled&&(report.finalValidation||report.failure))console.log('FOOD_FEASIBILITY_TRACE '+JSON.stringify({mode,seed,tick:st.tick,...report.feasibilitySummary}));
  if(traceEnabled){
   const counts={},absenceReasons={},sleepCounts={},witnesses={},inheritedCandidates={},inheritedAdoptions={};
   for(const row of foodCandidateDecisions){
@@ -124,6 +174,6 @@ try{
  for(let n=0;n<ticks;n++){E.tick();observe();observeCandidateDecisions();observeStateHash();if(st.tick%40===0||n===ticks-1){snapshot();flush();}}
  report.finalValidation=V.validateState(st);
 }catch(e){report.failure={tick:st.tick,message:String(e),stack:e.stack};process.exitCode=1;}
-finally{if(traceEnabled)E.setFoodCandidateDiagnosticSink(null);flush();}
+finally{if(traceEnabled){E.setFoodCandidateDiagnosticSink(null);E.setCandidateFeasibilityDiagnosticSink(null);}flush();}
 if(report.initialValidation.issueCount!==0||report.finalValidation?.issueCount!==0)process.exitCode=1;
 // Zero food cycles or no pet intake are diagnostic findings, not automatic test failure.

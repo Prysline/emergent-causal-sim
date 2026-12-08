@@ -85,6 +85,19 @@ jobs:
           set -o pipefail
           mkdir -p artifacts/food-r4c1
           node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" 2>&1 | tee artifacts/food-r4c1/ci.log
+      - name: Observe candidate without tracing
+        if: ${{ env.FOOD_PARITY_BASE != '' }}
+        env:
+          CASE: ${{ matrix.case }}
+          SEED: ${{ matrix.seed }}
+          TICKS: ${{ inputs.food_cycle_ticks }}
+          FOOD_CANDIDATE_TRACE: '0'
+          FOOD_CYCLE_HASHES: '1'
+          FOOD_CYCLE_OUT: artifacts/food-r4c1/head-trace-off
+        run: |
+          set -euo pipefail
+          mkdir -p "$FOOD_CYCLE_OUT"
+          node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" | tee "$FOOD_CYCLE_OUT/ci.log"
       - name: Compare full per-tick state and RNG
         if: ${{ env.FOOD_PARITY_BASE != '' }}
         run: |
@@ -94,6 +107,7 @@ jobs:
           const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
           const base=read('artifacts/food-r4c1/baseline/report.json');
           const head=read('artifacts/food-r4c1/report.json');
+          const headOff=read('artifacts/food-r4c1/head-trace-off/report.json');
           assert.equal(base.sha,process.env.FOOD_PARITY_BASE);
           assert.equal(head.sha,process.env.GITHUB_SHA);
           assert.equal(base.mode,head.mode);
@@ -101,6 +115,14 @@ jobs:
           assert.equal(base.completedTicks,head.completedTicks);
           assert.equal(base.stateHashes.length,base.requestedTicks+1);
           assert.deepEqual(head.stateHashes,base.stateHashes);
+          assert.equal(headOff.sha,head.sha);
+          assert.equal(headOff.mode,head.mode);
+          assert.equal(headOff.seed,head.seed);
+          assert.equal(headOff.completedTicks,head.completedTicks);
+          assert.equal(headOff.feasibilityDecisions,undefined);
+          assert.ok(Array.isArray(head.feasibilityDecisions));
+          assert.deepEqual(headOff.stateHashes,head.stateHashes);
+          console.log('FOOD_TRACE_ON_OFF_PARITY PASS '+JSON.stringify({head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
           console.log('FOOD_DIAGNOSTIC_PARITY PASS '+JSON.stringify({base:base.sha,head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
           NODE
       - uses: actions/upload-artifact@v4

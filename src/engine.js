@@ -12,6 +12,20 @@
   const decisionOptionProviders=[];
   const actionLabelResolvers=[];
   const needChainProviders=[];
+  // Developer-only trace, scoped to the real initial choose() call. Never State.
+  let candidateFeasibilitySink=null,activeCandidateTrace=null;
+  function setCandidateFeasibilityDiagnosticSink(sink){
+    if(sink!==null&&typeof sink!=='function')throw new Error('Candidate feasibility diagnostic sink must be a function or null');
+    candidateFeasibilitySink=sink;
+  }
+  function candidateFeasibilityTracing(){return activeCandidateTrace!==null;}
+  function noteCandidateFeasibility(stage,detail){
+    if(activeCandidateTrace)activeCandidateTrace.events.push({stage,provider:activeCandidateTrace.provider??null,...detail});
+  }
+  function diagnosticCandidate(option){
+    return {id:option.id,provider:option.decisionProviderId??null,score:option.score,
+      ...Object.fromEntries(['mode','ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId','targetAgent','unitLimit','observedTick'].filter(k=>option[k]!=null).map(k=>[k,option[k]]))};
+  }
   const NEED_CHAIN_LIMITS=Object.freeze({depth:5,nodes:32,edges:64});
   function registerNeedDrivenIntentChainProvider(id,provider){
     if(!id||typeof provider!=='function')throw new Error('Need-chain provider requires id + function');
@@ -42,15 +56,16 @@
     }
     function visit(id,ancestors){
       const depth=ancestors.length;
-      if(ancestors.includes(id)){reasons.add('cycle');return null;}
-      if(depth>NEED_CHAIN_LIMITS.depth){reasons.add('depthBudget');return null;}
+      if(ancestors.includes(id)){reasons.add('cycle');if(activeCandidateTrace)noteCandidateFeasibility('proofLimit',{rootId,nodeId:id,reason:'cycle',ancestors:[...ancestors]});return null;}
+      if(depth>NEED_CHAIN_LIMITS.depth){reasons.add('depthBudget');if(activeCandidateTrace)noteCandidateFeasibility('proofLimit',{rootId,nodeId:id,reason:'depthBudget',ancestors:[...ancestors]});return null;}
       if(!visited.has(id)){
-        if(visited.size>=NEED_CHAIN_LIMITS.nodes){reasons.add('nodeBudget');return null;}
+        if(visited.size>=NEED_CHAIN_LIMITS.nodes){reasons.add('nodeBudget');if(activeCandidateTrace)noteCandidateFeasibility('proofLimit',{rootId,nodeId:id,reason:'nodeBudget',ancestors:[...ancestors]});return null;}
         visited.add(id);
       }
       const node=index.get(id);
       if(!node)throw new Error('Unresolved need-chain node: '+id);
       const path=[...ancestors,id],selfProof={id,availability:node.availability,evidenceRefs:node.evidenceRefs||[]};
+      if(activeCandidateTrace)noteCandidateFeasibility('proofVisit',{rootId,nodeId:id,availability:node.availability,candidateRef:node.candidateRef??null,path});
       if(node.availability==='blocked'||node.availability==='unknown'){reasons.add(node.availability);return null;}
       if(node.availability==='satisfied')return {known:true,knownProof:[selfProof],conditionalProof:null,paths:[]};
       if(node.availability==='supported'||node.availability==='information'){
@@ -62,10 +77,10 @@
       for(const alternative of node.alternatives){
         const children=[];let complete=true;
         for(const childId of alternative){
-          if(edges>=NEED_CHAIN_LIMITS.edges){reasons.add('edgeBudget');complete=false;break;}
+          if(edges>=NEED_CHAIN_LIMITS.edges){reasons.add('edgeBudget');if(activeCandidateTrace)noteCandidateFeasibility('proofLimit',{rootId,nodeId:childId,parentId:id,reason:'edgeBudget',ancestors:[...path]});complete=false;break;}
           edges++;
           const child=visit(childId,path);
-          if(!child){complete=false;break;}
+          if(!child){if(activeCandidateTrace)noteCandidateFeasibility('proofAlternative',{rootId,nodeId:id,alternative:[...alternative],stoppedAt:childId,result:'incomplete'});complete=false;break;}
           children.push(child);
         }
         if(!complete)continue;
@@ -73,6 +88,7 @@
         const leaves=children.flatMap((child,i)=>child.paths.map(p=>({...p,proof:mergeProof([selfProof],p.proof,...children.filter((_,j)=>j!==i).map(c=>c.knownProof||c.conditionalProof))})));
         // Conditional AND prerequisite supports information leaves only.
         const admissible=allKnown?leaves:leaves.filter(p=>p.quality===.75);
+        if(activeCandidateTrace&&!allKnown)noteCandidateFeasibility('proofAlternative',{rootId,nodeId:id,alternative:[...alternative],result:'conditional',excludedCandidateRefs:leaves.filter(p=>p.quality!==.75).map(p=>p.candidateRef)});
         if(!allKnown&&!admissible.length)continue;
         const proof=mergeProof([selfProof],...children.map(c=>c.knownProof||c.conditionalProof));
         if(allKnown&&!knownProof)knownProof=proof;
@@ -90,13 +106,16 @@
   }
   function applyNeedDrivenIntentChains(st,a,options){
     const roots=new Set(),proposals=new Map();
+    if(activeCandidateTrace)noteCandidateFeasibility('rawCandidates',{candidates:options.map((o,candidateRef)=>({...diagnosticCandidate(o),candidateRef,group:o.needChainRankGroup??null,positiveOnly:o.needChainPositiveOnly===true,components:o.needChainScore?{localBase:o.needChainScore.localBase,cost:o.needChainScore.cost,effect:o.needChainScore.effect??null,information:o.needChainScore.information===true}:null}))});
     for(const entry of needChainProviders){
       const graph=entry.provider(st,a,Object.freeze([...options]));
-      if(!graph)continue;
+      if(!graph){if(activeCandidateTrace)noteCandidateFeasibility('proofRoot',{chainProvider:entry.id,result:'noGraph'});continue;}
+      if(activeCandidateTrace)noteCandidateFeasibility('proofRoot',{chainProvider:entry.id,rootId:graph.rootId,result:'declared',nodes:graph.nodes.map(n=>({id:n.id,availability:n.availability,candidateRef:n.candidateRef??null,alternatives:n.alternatives?.map(x=>[...x])??null}))});
       if(roots.has(graph.rootId))throw new Error('Duplicate need-chain root: '+graph.rootId);
       roots.add(graph.rootId);
       if(!Number.isFinite(graph.pressure)||graph.pressure<=0)throw new Error('Need-chain requires positive root pressure');
       const result=evaluateNeedDrivenIntentChain(graph);
+      if(activeCandidateTrace)noteCandidateFeasibility('proofResult',{rootId:graph.rootId,visitedNodes:result.visitedNodes,evaluatedEdges:result.evaluatedEdges,reasons:[...result.reasons],supportedCandidateRefs:result.candidates.map(p=>p.candidateRef)});
       for(const path of result.candidates){
         const option=options[path.candidateRef],components=option?.needChainScore;
         if(!components||Math.abs(Math.max(0,components.localBase-components.cost)-option.score)>1e-9)throw new Error('Need-chain candidate must have its original score decomposition');
@@ -129,6 +148,18 @@
       const current=winners.get(group);
       if(current===undefined||scored[index].score>scored[current].score)winners.set(group,index);
     }
+    if(activeCandidateTrace){
+      activeCandidateTrace.rankedRefs=[];
+      for(let candidateRef=0;candidateRef<options.length;candidateRef++){
+        const option=options[candidateRef],group=option.needChainRankGroup,proposal=proposals.get(candidateRef),winnerRef=group===undefined?null:winners.get(group)??null;
+        const disposition=group===undefined||winnerRef===candidateRef?'admitted':
+          option.needChainPositiveOnly===true&&scored[candidateRef].score<=0?'scoreCutoff':'groupEliminated';
+        if(disposition==='admitted')activeCandidateTrace.rankedRefs.push(candidateRef);
+        noteCandidateFeasibility('candidateDisposition',{candidateRef,disposition,winnerRef,rawScore:option.score,adjustedScore:scored[candidateRef].score,
+          uplift:!option.needChainScore?'notApplicable':!proposal?'noUplift':proposal.contributor.scoreDelta===0?'zeroScoreDelta':'positiveDelta',
+          ...(proposal?{rootId:proposal.contributor.key,depth:proposal.contributor.depth,quality:proposal.contributor.quality,scoreDelta:proposal.contributor.scoreDelta}: {})});
+      }
+    }
     return scored.filter((_,index)=>options[index].needChainRankGroup===undefined||winners.get(options[index].needChainRankGroup)===index);
   }
   function registerEventCreatedListener(id,listener,order=0){if(!id||typeof listener!=='function')throw new Error('event-created listener requires id + function');if(eventCreatedListeners.some(x=>x.id===id))throw new Error(`duplicate event-created listener: ${id}`);const entry={id,listener,order:Number(order)||0};eventCreatedListeners.push(entry);eventCreatedListeners.sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));return entry;}
@@ -139,7 +170,16 @@
   function registerActionLabelResolver(id,resolver,order=0){if(!id||typeof resolver!=='function')throw new Error('action label resolver requires id + function');if(actionLabelResolvers.some(x=>x.id===id))throw new Error(`duplicate action label resolver: ${id}`);const entry={id,resolver,order:Number(order)||0};actionLabelResolvers.push(entry);actionLabelResolvers.sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));return entry;}
   function listActionLabelResolvers(){return actionLabelResolvers.map(({id,order})=>({id,order}));}
   function resolveActionLabel(a){for(const entry of actionLabelResolvers){const label=entry.resolver(state,a);if(typeof label==='string'&&label)return label;}return null;}
-  function providerDecisionOptions(a,baseOptions=[]){const out=[];for(const entry of decisionOptionProviders){const value=entry.provider(state,a,Object.freeze([...baseOptions,...out]));if(value==null)continue;for(const option of Array.isArray(value)?value:[value])if(option?.id&&Number.isFinite(option.score))out.push({...option,decisionProviderId:option.decisionProviderId||entry.id});}return out;}
+  function providerDecisionOptions(a,baseOptions=[]){const out=[];for(const entry of decisionOptionProviders){
+    if(activeCandidateTrace)activeCandidateTrace.provider=entry.id;
+    const value=entry.provider(state,a,Object.freeze([...baseOptions,...out]));
+    const start=out.length;
+    if(value!=null)for(const option of Array.isArray(value)?value:[value])if(option?.id&&Number.isFinite(option.score))out.push({...option,decisionProviderId:option.decisionProviderId||entry.id});
+    if(activeCandidateTrace){
+      noteCandidateFeasibility('providerAdmission',{id:entry.id,candidateRefs:out.slice(start).map((_,i)=>baseOptions.length+start+i),result:out.length===start?'candidateAbsent':'admitted'});
+      activeCandidateTrace.provider=null;
+    }
+  }return out;}
 
   function configureResetStateSource(id,createState){
     if(state)throw new Error('Reset state source must be configured before runtime state exists.');
@@ -486,15 +526,17 @@
   function chooseMealSource(a){
     if(!a||a.offMap)return null;
     const candidates=Object.values(state.objects).filter(c=>F.hasMeal(c)&&F.remainingGrams(c)>0&&c.canEatFrom&&!holderOf(c.id));
-    if(!candidates.length)return null;
+    if(!candidates.length){if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{reason:'meal.noWorldEligibleSource'});return null;}
     const classify=window.SimPerception?.classifyObjectPointVisualAvailability;
     if(typeof classify!=='function')throw new Error('Food Object discovery requires canonical Object visual availability.');
     const getPoseEnvelope=window.SimPhysical?.getPoseEnvelope;
     if(typeof getPoseEnvelope!=='function')throw new Error('Food Object discovery requires canonical Physical PoseEnvelope.');
     const pose=getPoseEnvelope(a,a.posture?.kind);
-    if(!pose||!['height','width','length'].every(key=>Number.isFinite(pose[key])&&pose[key]>0))return null;
+    if(!pose||!['height','width','length'].every(key=>Number.isFinite(pose[key])&&pose[key]>0)){if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{reason:'meal.poseUnavailable'});return null;}
     return candidates
-      .map(c=>{const target={kind:'object',id:c.id},atContact=SP.isAtInteraction(state,a,target,'eatFrom');const visible=atContact||classify(state,a,c).visualAvailable;const d=visible?targetTraversalCost(a,target,'eatFrom'):Infinity;return {c,d};})
+      .map(c=>{const target={kind:'object',id:c.id},atContact=SP.isAtInteraction(state,a,target,'eatFrom');const visual=atContact?null:classify(state,a,c);const visible=atContact||visual.visualAvailable;const d=visible?targetTraversalCost(a,target,'eatFrom'):Infinity;
+        if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{sourceId:c.id,contact:atContact,visual:atContact?'notEvaluated':visual.visualAvailable===true?'available':'unavailable',visualReason:visual?.unavailableReason??null,route:!visible?'notEvaluated':Number.isFinite(d)?'reachable':'unreachable',reason:!visible?'meal.visualUnavailable':Number.isFinite(d)?'meal.reachable':'meal.routeUnavailable'});
+        return {c,d};})
       .filter(item=>Number.isFinite(item.d)).sort((x,y)=>x.d-y.d||x.c.id.localeCompare(y.c.id))[0]?.c||null;
   }
   // A query-time local floor contact observation, not a map-wide Agent knowledge cache.
@@ -585,7 +627,7 @@
   function worldExitFor(a){return (SP.allExits?.(state)||[]).filter(exit=>SP.exitStructurallyAvailable?.(state,exit)).map(exit=>({exit,d:routeBurden(a,exit.access)})).filter(x=>Number.isFinite(x.d)).sort((x,y)=>x.d-y.d||x.exit.id.localeCompare(y.exit.id))[0]?.exit||null;}
   function externalSupplyDestination(){return containersByRole('externalSupplyDestination')[0]||null;}
   function sleepChoice(a){const p=sleepProfile(a),bias=circadianSleepBias(a),propensity=sleepPropensity(a);if(a.needs.sleepNeed<p.minimumSleepNeed||propensity<p.sleepOpportunityThreshold)return null;const legal=SP.sleepTargets(state,a),conflict=window.SimSleepConflict?.hasPreferredSleepConflict?.(state,a),approach=window.SimSleepConflict?.hasPreferredSleepApproachOpportunity?.(state,a);if(!legal.length&&!conflict&&!approach)return null;return {id:'sleep',score:42+a.needs.sleepNeed*.55+Math.max(-8,bias*.55)+Math.max(0,a.needs.fatigue-65)*.15,why:[`睡眠需求 ${Math.round(a.needs.sleepNeed)}`,`${circadianPatternName(p.circadianPattern)}節律與目前時段共同影響睡眠傾向`]};}
-  function firstReachableFoodSource(a,{readyOnly=false}={}){for(const c of edibleFoodContainers(a)){if(readyOnly&&!SP.hasRole(c,'readyFood'))continue;if(Number.isFinite(targetTraversalCost(a,{kind:'object',id:c.id},'eatFrom')))return c;}return null;}
+  function firstReachableFoodSource(a,{readyOnly=false}={}){for(const c of edibleFoodContainers(a)){if(readyOnly&&!SP.hasRole(c,'readyFood'))continue;const reachable=Number.isFinite(targetTraversalCost(a,{kind:'object',id:c.id},'eatFrom'));if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{sourceId:c.id,reason:reachable?'legacyFood.reachable':'legacyFood.routeUnavailable'});if(reachable)return c;}if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{reason:'legacyFood.noReachableSource',readyOnly});return null;}
   function firstReachableDirectDrinkContainer(r,a){for(const c of Object.values(state.objects)){if(!c.canDrinkFrom||amountAt(c.id,r)<=0)continue;const h=holderOf(c.id);if(h&&h.id!==a.id)continue;if(Number.isFinite(targetTraversalCost(a,{kind:'object',id:c.id},'drinkFrom')))return c;}return null;}
   function canSatisfyHunger(a){
     if(!a)return false;
@@ -670,8 +712,24 @@
     return {...option,decisionContributors:[...(option.decisionContributors||decisionContributorsForAction(a,option.id,option)),contribution.contributor],score:Math.max(0,option.score+delta)};
   }
 
-  function options(a){const o=[],cleanup=localCleanFloorOpportunity(a);if(a.kind==='human'){if(canSatisfyHunger(a))o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','目前有可實際完成的進食方案']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴','目前有可實際完成的取水與飲用方案']});if(canDrinkResource(a,'alcohol'))o.push({id:'drinkAlcohol',score:baseUtilityForAction(a,'drinkAlcohol'),why:['口渴與飲酒偏好','目前有可實際完成的飲酒方案']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，不會清除睡眠需求']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(nearestAgent(a,'human',{allowSleeping:false}))o.push({id:'talk',score:baseUtilityForAction(a,'talk'),why:['社交需求','普通聊天只會選擇清醒的人']});const animal=nearestPettableAnimal(a);if(animal)o.push({id:'petAnimal',targetAgent:animal.id,score:baseUtilityForAction(a,'petAnimal'),why:['對動物的親和度','睡著的動物仍可被輕摸，但不保證醒來或回應']});if(cleanup)o.push({id:'cleanFloor',targetTile:cleanup.targetTile,score:baseUtilityForAction(a,'cleanFloor'),why:['腳下地面潮濕','降低滑倒與沾濕風險']});const job=restockJobs(a)[0];if(job)o.push({id:'restockContainer',job,score:job.score,why:[`${endpointName(job.destinationId)}的${resourceName(job.resource)}低於補充門檻`,'依容器 restock policy 尋找來源與物流容器']});const supplyDest=externalSupplyDestination(),resource=supplyDest?.preferredResource||'food',carrier=supplyDest?logisticsContainers(resource,a)[0]:null;if(foodStock()<state.supply.trigger&&!activeSupplyActor()&&supplyDest&&carrier&&worldExitFor(a)&&a.needs.fatigue<74&&a.needs.sleepNeed<82&&a.needs.thirst<82&&a.needs.hunger<82)o.push({id:'externalSupply',destinationId:supplyDest.id,resource,carrierId:carrier.id,score:58+(state.supply.trigger-foodStock())*.5-a.needs.fatigue*.18-a.needs.sleepNeed*.12,why:['食物總庫存低於補給門檻','會先拿可用物流容器再外出補給']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,14),why:['沒有更迫切的需求時會閒晃']});}else{if(canSatisfyHunger(a))o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','有可接近並能直接吃的食物']});o.push({id:'groom',score:baseUtilityForAction(a,'groom'),why:['理毛需求','腳掌異物會提高舔毛意願']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，可選沙發或安全乾燥地面']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(isAnimalAgent(a)&&a.needs.social>14&&nearestAgent(a,'human'))o.push({id:'seekHuman',score:baseUtilityForAction(a,'seekHuman'),why:['社交需求','動物可以靠近睡著的人；聲音與碰觸只形成喚醒刺激，不保證對方醒來']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,16),why:['探索傾向']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴']});}o.push(...providerDecisionOptions(a,o));return applyNeedDrivenIntentChains(state,a,o).map(x=>applyLearnedHabitDecisionContribution(a,x)).map(x=>applyStandingResponsibilityDecisionContribution(a,x)).sort((a,b)=>b.score-a.score);}
-  function choose(a){const os=options(a),pick=os[0];state.thoughts[a.id]={options:os,pick,tick:state.tick};return pick;}
+  function options(a){const o=[],cleanup=localCleanFloorOpportunity(a);if(a.kind==='human'){const eatAvailable=canSatisfyHunger(a);if(activeCandidateTrace)noteCandidateFeasibility('directEat',{available:eatAvailable});if(eatAvailable)o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','目前有可實際完成的進食方案']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴','目前有可實際完成的取水與飲用方案']});if(canDrinkResource(a,'alcohol'))o.push({id:'drinkAlcohol',score:baseUtilityForAction(a,'drinkAlcohol'),why:['口渴與飲酒偏好','目前有可實際完成的飲酒方案']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，不會清除睡眠需求']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(nearestAgent(a,'human',{allowSleeping:false}))o.push({id:'talk',score:baseUtilityForAction(a,'talk'),why:['社交需求','普通聊天只會選擇清醒的人']});const animal=nearestPettableAnimal(a);if(animal)o.push({id:'petAnimal',targetAgent:animal.id,score:baseUtilityForAction(a,'petAnimal'),why:['對動物的親和度','睡著的動物仍可被輕摸，但不保證醒來或回應']});if(cleanup)o.push({id:'cleanFloor',targetTile:cleanup.targetTile,score:baseUtilityForAction(a,'cleanFloor'),why:['腳下地面潮濕','降低滑倒與沾濕風險']});const job=restockJobs(a)[0];if(job)o.push({id:'restockContainer',job,score:job.score,why:[`${endpointName(job.destinationId)}的${resourceName(job.resource)}低於補充門檻`,'依容器 restock policy 尋找來源與物流容器']});const supplyDest=externalSupplyDestination(),resource=supplyDest?.preferredResource||'food',carrier=supplyDest?logisticsContainers(resource,a)[0]:null;if(foodStock()<state.supply.trigger&&!activeSupplyActor()&&supplyDest&&carrier&&worldExitFor(a)&&a.needs.fatigue<74&&a.needs.sleepNeed<82&&a.needs.thirst<82&&a.needs.hunger<82)o.push({id:'externalSupply',destinationId:supplyDest.id,resource,carrierId:carrier.id,score:58+(state.supply.trigger-foodStock())*.5-a.needs.fatigue*.18-a.needs.sleepNeed*.12,why:['食物總庫存低於補給門檻','會先拿可用物流容器再外出補給']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,14),why:['沒有更迫切的需求時會閒晃']});}else{const eatAvailable=canSatisfyHunger(a);if(activeCandidateTrace)noteCandidateFeasibility('directEat',{available:eatAvailable});if(eatAvailable)o.push({id:'eat',score:baseUtilityForAction(a,'eat'),why:['飢餓','有可接近並能直接吃的食物']});o.push({id:'groom',score:baseUtilityForAction(a,'groom'),why:['理毛需求','腳掌異物會提高舔毛意願']});o.push({id:'rest',score:baseUtilityForAction(a,'rest'),why:['中度疲勞','短休只處理活動疲勞，可選沙發或安全乾燥地面']});const sleep=sleepChoice(a);if(sleep)o.push(sleep);if(isAnimalAgent(a)&&a.needs.social>14&&nearestAgent(a,'human'))o.push({id:'seekHuman',score:baseUtilityForAction(a,'seekHuman'),why:['社交需求','動物可以靠近睡著的人；聲音與碰觸只形成喚醒刺激，不保證對方醒來']});o.push({id:'wander',score:baseUtilityForAction(a,'wander')+rand(0,16),why:['探索傾向']});if(canDrinkResource(a,'water'))o.push({id:'drinkWater',score:baseUtilityForAction(a,'drinkWater'),why:['口渴']});}o.push(...providerDecisionOptions(a,o));
+    const ranked=applyNeedDrivenIntentChains(state,a,o).map(x=>applyLearnedHabitDecisionContribution(a,x)).map(x=>applyStandingResponsibilityDecisionContribution(a,x));
+    const refs=activeCandidateTrace?new Map(ranked.map((option,i)=>[option,activeCandidateTrace.rankedRefs[i]])):null;
+    ranked.sort((a,b)=>b.score-a.score);
+    if(refs)noteCandidateFeasibility('finalRanking',{candidates:ranked.map((option,i)=>({...diagnosticCandidate(option),candidateRef:refs.get(option),disposition:i===0?'candidateSelected':'candidateLost'}))});
+    return ranked;
+  }
+  function choose(a){
+    if(!candidateFeasibilitySink){const os=options(a),pick=os[0];state.thoughts[a.id]={options:os,pick,tick:state.tick};return pick;}
+    if(activeCandidateTrace)throw new Error('Unexpected nested initial candidate trace');
+    const trace={tick:state.tick,actor:a.id,actorKind:a.kind,hunger:a.needs?.hunger??null,events:[]};
+    let os;
+    activeCandidateTrace=trace;
+    try{os=options(a);}finally{activeCandidateTrace=null;}
+    const pick=os[0];state.thoughts[a.id]={options:os,pick,tick:state.tick};
+    candidateFeasibilitySink({tick:trace.tick,actor:trace.actor,actorKind:trace.actorKind,hunger:trace.hunger,events:trace.events});
+    return pick;
+  }
 
   function randomFloorTile(a){const tiles=Object.values(state.map.tiles).filter(t=>SP.walkable(state,t)),costs=SP.traversalCosts(state,a,tiles),eligible=tiles.filter((t,i)=>Number.isFinite(costs[i])&&costs[i]>0);if(!eligible.length)return null;return eligible[Math.floor(rand(0,eligible.length))];}
   function normalizeCarryPlacement(target){if(!target||!['floor','slot'].includes(target.kind))return null;return target.kind==='floor'?{kind:'floor',position:target.position?{...target.position}:null}:{kind:'slot',id:target.id,posture:target.posture||null};}
@@ -1738,5 +1796,5 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   function supplyStatus(){const worker=activeSupplyActor();return {stock:foodStock(),trigger:state.supply.trigger,workerId:worker?.id||null,workerName:worker?.name||null,trips:state.supply.trips,totalProduced:state.supply.totalProduced};}
   function reset(seed=DEFAULT_SEED){eventSeq=0;const normalizedSeed=normalizeSeed(seed);state=resetStateSource.createState(normalizedSeed);addEvent(`${VERSION} 初始化：活動疲勞、睡眠需求、物種節律、睡眠中互動刺激、物流容器與 Interaction Geometry 使用單一 core state。`,'system',[],{seed:state.seed});return state;}
 
-  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerNeedDrivenIntentChainProvider,evaluateNeedDrivenIntentChain,needDrivenIntentCandidateScore,applyNeedDrivenIntentChains,NEED_CHAIN_LIMITS,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
+  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerNeedDrivenIntentChainProvider,evaluateNeedDrivenIntentChain,needDrivenIntentCandidateScore,applyNeedDrivenIntentChains,NEED_CHAIN_LIMITS,setCandidateFeasibilityDiagnosticSink,candidateFeasibilityTracing,noteCandidateFeasibility,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
 })();
