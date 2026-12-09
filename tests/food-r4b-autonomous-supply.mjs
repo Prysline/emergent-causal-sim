@@ -83,6 +83,72 @@ function inspectNormally(st,a){
   assert.equal(K.readContainer({...st,tick:observed.observedTick+K.FRESH_TICKS},a,PANTRY).fresh,false);
   return observed;
 }
+// 3B: a fixed target is known independently of current content freshness.
+function unseenPantry(st,a){
+  const target={kind:'furniture',id:PANTRY},f=st.furniture[PANTRY],anchor=f.displayAt;
+  for(let radius=1;radius<=5;radius++){
+    for(let y=anchor.y-radius;y<=anchor.y+radius;y++)for(let x=anchor.x-radius;x<=anchor.x+radius;x++){
+      if(Math.max(Math.abs(x-anchor.x),Math.abs(y-anchor.y))!==radius)continue;
+      const node=SP.normalizeNode(st,{x,y,z:anchor.z||0},'floor');
+      if(!node||!SP.nodeWalkable(st,node,a)||!SP.floorNodeFitsMode(st,node,a,'walk'))continue;
+      a.position={...node};
+      if(SP.isAtInteraction(st,a,target,'default')||!Number.isFinite(SP.bestInteractionPositionResult(st,a,target,'default')?.traversalCost))continue;
+      const center=SimPerception.deriveFurnitureSightSamples(f).targetSamples[0].position;
+      if(center.x===x&&center.y===y)continue;
+      for(const facing of ['north','northEast','east','southEast','south','southWest','west','northWest']){
+        a.facing=facing;
+        if(SimPerception.classifyFurnitureVisualSensoryAvailability(st,a,f)?.visualAvailable)continue;
+        return;
+      }
+    }
+  }
+  assert.fail('requires a genuinely unseen, reachable, non-contact fixed storage witness');
+}
+{
+  const {st,a}=reset(2);
+  unseenPantry(st,a);
+  const origin={...a.position},assigned=[...a.knownObjectStorageAssignmentIds];
+  assert.equal(E.inspectContainedObjects(a,PANTRY),null);
+  assert.equal(K.readContainer(st,a,PANTRY),null);
+  const before=JSON.stringify(st),choice=E.physicalReplenishmentOption(st,a);
+  assert.equal(choice?.id,'inspectContainer');assert.equal(choice.sourceId,PANTRY);
+  assert.ok(choice.decisionContributors.some(c=>c.kind==='knownStorageAssignment'&&c.assignmentId==='storage:ingredients'&&c.observedTick===undefined));
+  assert.equal(JSON.stringify(st),before,'known location query is pure');
+  st.objects.hidden3b=I.createIngredientObject({id:'hidden3b',typeId:'A',containedBy:PANTRY});
+  assert.deepEqual(E.physicalReplenishmentOption(st,a),choice,'hidden content cannot affect inspection');
+  delete st.objects.hidden3b;
+  a.knownObjectStorageAssignmentIds=[];
+  assert.equal(E.containerInspectionTarget(st,a,PANTRY),null);
+  assert.equal(E.buildAction(a,choice),null,'builder cannot use a now-unknown unseen target');
+  a.knownObjectStorageAssignmentIds=assigned;
+  st.reservations['furniture:'+PANTRY]='zhou';
+  assert.equal(E.containerInspectionTarget(st,a,PANTRY),null);
+  delete st.reservations['furniture:'+PANTRY];
+  until(()=>!!K.readContainer(st,a,PANTRY),'autonomous known fixed storage inspection',80);
+  const record=K.readContainer(st,a,PANTRY);
+  assert.ok(!SP.nodeSame(st,origin,SP.nodeForAgent(st,a)));
+  assert.equal(st.causes[record.sourceEventId].data.actor,a.id);
+  assert.equal(st.causes[record.sourceEventId].data.sourceId,PANTRY);
+  assert.ok(record.fresh);assert.deepEqual(st.agents.zhou.containerObservations,[]);
+  // Controlled time boundary after an actual inspection, not fabricated evidence.
+  st.tick=record.observedTick+31;
+  assert.equal(K.readContainer(st,a,PANTRY).fresh,true);
+  st.tick++;
+  assert.equal(K.readContainer(st,a,PANTRY).fresh,false);
+  a.knownObjectStorageAssignmentIds=[];
+  unseenPantry(st,a);
+  const history=E.containerInspectionTarget(st,a,PANTRY);
+  assert.equal(history?.evidence.key,'fixedStorageInspectionHistory');
+  assert.equal(history.evidence.observedTick,record.observedTick);
+  assert.equal(history.evidence.sourceEventId,record.sourceEventId);
+  assert.equal(E.physicalReplenishmentOption(st,a)?.sourceId,PANTRY);
+  const own=a.containerObservations;
+  a.containerObservations=[];
+  assert.equal(E.containerInspectionTarget(st,a,PANTRY),null,'World identity does not imply private knowledge');
+  a.containerObservations=[{containerId:PANTRY,containerKind:'furniture',observedTick:null,sourceEventId:null,items:[]}];
+  assert.equal(E.containerInspectionTarget(st,a,PANTRY),null,'partial transfer-only record is not location proof');
+  a.containerObservations=own;
+}
 {
   const {st,a}=reset(2,false);
   assert.deepEqual(a.knownOffMapIngredientSourceIds,[]);

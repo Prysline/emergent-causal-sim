@@ -26,3 +26,7 @@ Historical B1 entry: local pantry eligibility originally used actual capacity be
 ## R4-B1 observation integration
 
 The pure `inspectContainedObjects` query remains unchanged; actual pantry Action contact commits actor-private latest observation through the shared Container Knowledge owner. Remote recent empty knowledge suppresses speculative repeated Cooking inspection; current local contact evidence takes precedence. No remote live cargo lookup or change to the material/placement contract. See `docs/food-r4b-autonomous-supply.md`.
+
+## 3B — known fixed storage
+
+A fixed storage candidate may use the actor's full historical inspection or known fixed storage assignment instead of current contact/visual availability. Content freshness, cookware/prep observations, reservation, route, builder and actual contact remain separate. See `food-r4b-autonomous-supply.md` for the current shared fixed-target consumer contract.
