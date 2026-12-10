@@ -245,10 +245,22 @@
     for(const observation of a.containerObservations||[])if(observation.sourceEventId)keep.add(observation.sourceEventId);
     for(const experience of a.offMapIngredientExperiences||[])if(experience.sourceEventId)keep.add(experience.sourceEventId);
     for(const eventId of a.action?.decisionObservationEventIds||[])keep.add(eventId);
-    if(a.action)for(const contributor of a.decisionEvidence?.contributors||[]){
-      if(contributor.sourceEventId)keep.add(contributor.sourceEventId);
-      if(contributor.kind==='needChain')for(const node of contributor.proof||[])
-        for(const ref of node.evidenceRefs||[])if(ref.sourceEventId)keep.add(ref.sourceEventId);
+    const retainContributors=contributors=>{
+      for(const contributor of contributors||[]){
+        if(contributor.sourceEventId)keep.add(contributor.sourceEventId);
+        if(contributor.kind==='needChain')for(const node of contributor.proof||[])
+          for(const ref of node.evidenceRefs||[])if(ref.sourceEventId)keep.add(ref.sourceEventId);
+      }
+    };
+    if(a.action){
+      retainContributors(a.decisionEvidence?.contributors);
+      // The accepted initial Action may emit an event before afterTick adopts
+      // its Decision Evidence. Protect only its selected, matching proof during
+      // this window, not every candidate or the actor's general memories.
+      const thought=state.thoughts?.[a.id],pick=thought?.pick;
+      if(!a.action.decisionId&&a.action.started===state.tick&&thought?.tick===state.tick&&pick?.id===a.action.kind&&
+        ['targetAgent','ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId'].every(k=>pick[k]==null||pick[k]===a.action[k]))
+        retainContributors(pick.decisionContributors);
     }
   }const marked=new Set();const mark=id=>{if(!id||marked.has(id))return;const e=state.causes[id];if(!e)return;marked.add(id);keep.add(id);for(const c of e.causeIds||[])mark(c);};[...keep].forEach(mark);for(const id of Object.keys(state.causes))if(!keep.has(id))delete state.causes[id];}
   function addNoise(position,amount,ttl=2,kind='activity'){state.noiseEvents.push({position:{...position},amount,ttl,kind});}

@@ -93,7 +93,31 @@
     noteFoodDetail(known?'furniture.visible':'furniture.visualUnavailable',{targetId:f.id,contact:false,visualReason:visual?.unavailableReason??null});
     return known?'visual':null;
   }
-  function furnitureKnown(st,a,f){return !!furnitureCurrentEvidence(st,a,f);}
+  // A fixed preparation location can be recalled only from this actor's
+  // retained successful operation, never from another observer or live cargo.
+  function preparationSupportEvidence(st,a,f){
+    const current=furnitureCurrentEvidence(st,a,f);
+    if(current)return {kind:'observation',key:'downstreamPrepSupport',role:'evidence',sourceId:f.id,observedTick:st.tick};
+    if(f.passageYielding||st.agents?.[a.id]!==a)return null;
+    const memory=(a.episodicMemories||[]).filter(m=>{
+      const e=st.causes?.[m.sourceEventId];
+      return m.kind==='episodic'&&m.id===`memory:${a.id}:${m.sourceEventId}`&&m.observed?.action==='objectSupportPlacement'&&m.observed.actorId===a.id&&
+        Number.isSafeInteger(m.observedTick)&&m.observedTick>=0&&m.observedTick<=st.tick&&e?.id===m.sourceEventId&&e.tick===m.observedTick&&
+        e.type==='normal'&&e.data?.action==='objectSupportPlacement'&&e.data.actor===a.id&&e.data.supportId===f.id;
+    }).sort((x,y)=>y.observedTick-x.observedTick||x.id.localeCompare(y.id))[0];
+    if(!memory)return null;
+    noteFoodDetail('prep.knownOperationHistory',{targetId:f.id,observedTick:memory.observedTick,sourceEventId:memory.sourceEventId});
+    return {kind:'observation',key:'fixedPreparationOperationHistory',role:'evidence',sourceId:f.id,observedTick:memory.observedTick,sourceEventId:memory.sourceEventId};
+  }
+  function knownPreparationSupports(st,a,furniture){
+    return furniture.flatMap(f=>{
+      if(f.supportsObjects!==true||f.cookingStation===true)return [];
+      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('prep.reserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return [];}
+      const evidence=preparationSupportEvidence(st,a,f);
+      if(!evidence)noteFoodDetail('prep.evidenceUnavailable',{targetId:f.id});
+      return evidence?[{f,evidence}]:[];
+    });
+  }
   // Fixed storage only: existing private evidence authorizes an approach, not
   // current contents, reservation, accessibility or a movable object's location.
   function fixedStorageEvidence(st,a,f,contact){
@@ -157,13 +181,7 @@
         if(!eligible)noteFoodCandidateRejection('pantry.observedNoIngredient',{targetId:f.id,observedTick:memory.observedTick,sourceEventId:memory.sourceEventId});return eligible;
       });
     if(!storage.length)return rejectFoodCandidate('pantry.noAvailableKnownStorage');
-    const supports=furniture.filter(f=>{
-      if(f.supportsObjects!==true||f.cookingStation===true)return false;
-      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('prep.reserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return false;}
-      const known=furnitureKnown(st,a,f);
-      if(!known)noteFoodDetail('prep.evidenceUnavailable',{targetId:f.id});
-      return known;
-    });
+    const supports=knownPreparationSupports(st,a,furniture);
     if(!supports.length)return rejectFoodCandidate('pantry.noAvailableKnownPrepSurface');
     // Query-local lazy costs only: never search routes for an impossible cookware/
     // source/support combination, and never keep results across decisions or ticks.
@@ -184,8 +202,7 @@
         target??=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:station.id},'default')||{traversalCost:Infinity};
         if(!Number.isFinite(target.traversalCost)){noteFoodCandidateRejection('pantry.stationRouteUnavailable',{stationId:station.id,potId:pot.id});continue;}
         if(!Number.isFinite(SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'receive')?.traversalCost)){noteFoodCandidateRejection('pantry.receiveRouteUnavailable',{stationId:station.id,potId:pot.id});continue;}
-        for(const source of storage)for(const prepFurniture of supports){
-          const prep={f:prepFurniture};
+        for(const source of storage)for(const prep of supports){
           if(source.f.id===prep.f.id)continue;
           // Only a real local inspection may use child identity. Remote selection is an
           // uncertain search for food, independent of the hidden inventory.
@@ -197,10 +214,11 @@
           const distance=SP.manhattan(station.displayAt,prep.f.displayAt);
           const localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)+(source.contact?0:4),score=Math.max(0,localBase-Math.min(18,(sourceCost+prepCost+target.traversalCost)*1.8)-(source.contact?0:4));
           options.push({id:'cookMeal',storageSourceId:source.f.id,sourceId:prep.f.id,stationId:station.id,potId:pot.id,
-            observed:{storageSourceId:source.f.id,sourceId:prep.f.id,potId:pot.id,observedTick:st.tick,storageContact:!!source.contact},
+            observed:{storageSourceId:source.f.id,sourceId:prep.f.id,potId:pot.id,observedTick:st.tick,storageContact:!!source.contact,...(prep.evidence.sourceEventId?{prepHistoryEventId:prep.evidence.sourceEventId}:{})},
             score,needChainScore:{localBase,cost,effect:'meal',information:!source.contact},prepDistance:distance,why:['已知可到達的固定收納處及已觀察到的料理設備','到場檢視後才決定是否取出可料理食材'],
             decisionContributors:[
               source.evidence,
+              ...(prep.evidence.sourceEventId?[prep.evidence]:[]),
               {kind:'observation',key:'cookwareVisualAvailability',role:'evidence',objectId:pot.id,observedTick:st.tick},
               {kind:'need',key:'hunger',role:'motivation',value:Number(a.needs?.hunger)||0},
               {kind:'spatial',key:'storageTraversalCost',role:'cost',value:sourceCost}
@@ -217,7 +235,7 @@
     if(e?.observedTick!==st.tick)return null;
     return (pantryDecisionOptionFor(st,a,{enumerate:true})||[]).find(current=>
       ['storageSourceId','sourceId','stationId','potId'].every(key=>current[key]===choice[key])&&
-      ['storageSourceId','sourceId','potId','storageContact'].every(key=>e[key]===current.observed[key]))||null;
+      ['storageSourceId','sourceId','potId','storageContact','prepHistoryEventId'].every(key=>e[key]===current.observed[key]))||null;
   }
   // Generic inspection target, using the same current contact/visual and approach
   // authorities. Query-only: no observation or knowledge mutation during planning.
@@ -429,13 +447,7 @@
     function knownCookingContexts(){
       if(contexts){noteFoodDetail('downstream.contextsReused',{count:contexts.length});return contexts;}
       contexts=[];
-      const supports=furniture.filter(f=>{
-      if(f.supportsObjects!==true||f.cookingStation===true)return false;
-      if(!available(st,a,'furniture:'+f.id)){noteFoodDetail('prep.reserved',{targetId:f.id,worldCheck:true,visual:'notEvaluated'});return false;}
-      const known=furnitureKnown(st,a,f);
-      if(!known)noteFoodDetail('prep.evidenceUnavailable',{targetId:f.id});
-      return known;
-    });
+      const supports=knownPreparationSupports(st,a,furniture);
       if(!supports.length){noteFoodDetail('downstream.noKnownPrepSupport');return contexts;}
       for(const station of furniture.filter(f=>f.cookingStation===true&&available(st,a,'furniture:'+f.id))){
         let stationReachable;
@@ -477,7 +489,7 @@
         for(const {station,pot,empty,supports} of knownCookingContexts()){
           if(plan&&(station.id!==plan.stationId||pot.id!==plan.potId))continue;
           if(!C.cookwareAcceptsInputVolume(station,pot,input.typeId,input.volume)){noteFoodDetail('downstream.cookwareInputIncompatible',{potId:pot.id,stationId:station.id,typeId:input.typeId});continue;}
-          for(const prep of supports){
+          for(const {f:prep,evidence:prepEvidence} of supports){
             if(prep.id===storageId||(plan&&prep.id!==plan.sourceId))continue;
             if(!SP.supportPlacementCells(st,sample,prep.id,{intrinsicOnly:true}).length){noteFoodDetail('downstream.prepIntrinsicFitUnavailable',{prepId:prep.id,typeId:input.typeId});continue;}
             if(!prepCosts.has(prep.id))prepCosts.set(prep.id,supportCost(st,a,prep));
@@ -487,7 +499,7 @@
               ...(snapshot?[snapshot.evidence]:[]),
               {kind:'observation',key:'downstreamCookwareAvailability',objectId:pot.id,stationId:station.id,observedTick:st.tick},
               empty.evidence,
-              {kind:'observation',key:'downstreamPrepSupport',sourceId:prep.id,observedTick:st.tick},
+              prepEvidence.sourceEventId?prepEvidence:{kind:'observation',key:'downstreamPrepSupport',sourceId:prep.id,observedTick:st.tick},
               {kind:'goal',key:'compatibleRecipeInput',recipeId:C.RECIPE_ID,ingredientTypeId:input.typeId,volumeCubicMeters:input.volume}
             ]};
           }
@@ -590,6 +602,6 @@
   E.registerActionLabelResolver('food.cooking',(st,a)=>a.action?.kind==='cookMeal'?'料理・'+(a.action.phase==='cooking'?'持續加熱中':a.action.phase==='toPot'?'將食材放入鍋具':a.action.phase==='toStorage'?'前往收納處檢視食材':a.action.phase==='stageIngredient'?'搬運食材至指定檯面':a.action.phase==='prepareWorkspace'?'確認／清理備料檯面':a.action.phase==='returnForIngredient'?'返回收納處拿取食材':'準備料理'):null,490);
   E.EMERGENCY_PREEMPTIBLE?.add('cookMeal');
   E.COOKING_VERSION=C.VERSION;
-  E.COOKING_PREPARATION_VERSION='cooking-preparation-v2-known-fixed-storage';
+  E.COOKING_PREPARATION_VERSION='cooking-preparation-v3-known-fixed-preparation';
   E.cookingDecisionOption=decisionOptionFor;
 })();

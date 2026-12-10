@@ -30,3 +30,7 @@ The pure `inspectContainedObjects` query remains unchanged; actual pantry Action
 ## 3B — known fixed storage
 
 A fixed storage candidate may use the actor's full historical inspection or known fixed storage assignment instead of current contact/visual availability. Content freshness, cookware/prep observations, reservation, route, builder and actual contact remain separate. See `food-r4b-autonomous-supply.md` for the current shared fixed-target consumer contract.
+
+## Known Fixed Preparation Support Evidence
+
+Current contact/visual remains first. A preparation support with no current evidence may be considered only through a retained own successful objectSupportPlacement episodic memory with matching actor, observed tick, sourceEventId and existing canonical event identifying that fixed support. Passage-yielding furniture does not qualify for historical admission. This establishes location only, not capacity or current occupancy; reservation, intrinsic fit, route and actual contact checks are unchanged. Pantry and downstream proof share the query-local resolver; the pantry builder compares the exact historical event reference. The selected initial Action's matching contributor/proof references survive provisional plan event pruning before Decision Evidence adoption. Ordinary episodic memories do not gain event-retention protection. No movable cookware position inference, content knowledge, new graph mechanism or 2A.
