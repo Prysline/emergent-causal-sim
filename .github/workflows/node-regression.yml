@@ -91,6 +91,7 @@ jobs:
       - run: node tests/food-offmap-physical-supply.mjs
       - run: node tests/food-r4a1-generic-logistics.mjs
       - run: node tests/food-r4a2-pantry-access.mjs
+      - run: node tests/food-equipment-observation.mjs
       - run: node tests/food-r4b-autonomous-supply.mjs
       - run: node tests/food-r4b3-autonomous-unloading.mjs
       - run: node tests/interaction-geometry.mjs

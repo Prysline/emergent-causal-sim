@@ -31,7 +31,7 @@
     W.DATA_ZH.replanCount='Replan 次數';
   }
 
-  const DELIBERATION_VERSION='11.89.0-need-chain-evidence';
+  const DELIBERATION_VERSION='11.92.0-observation-evidence';
   W.registerInitialStateInitializer('deliberation.schema',(st)=>{
     for(const a of Object.values(st.agents||{})){a.decisionEvidence=null;a.targetSelectionEvidence=[];a.conflictResolutionEvidence=[];}
     return st;
