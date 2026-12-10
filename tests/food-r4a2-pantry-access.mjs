@@ -495,3 +495,74 @@ console.log('R4-A2 real pantry pickup, targeted staging, Cooking and R3/R4-A1 pr
   valid(st);
 }
 console.log('Food candidate feasibility trace: actual missing cookware evidence distinguished from legal information candidate');
+
+// Real preparation operation and private history; controlled next-meal fixture.
+{
+  const {st,a}=reset({singleStorage:true}),P=SimPerception,K=SimContainerKnowledge;
+  st.objects.zzHistoryNext=SimIngredient.createIngredientObject({id:'zzHistoryNext',typeId:'A',containedBy:PANTRY});
+  const first=localChoice(st,a);start(st,a,first);
+  until(()=>cooked(st).length===1,'actual historical preparation');
+  const placement=events(st,'objectSupportPlacement').find(e=>e.data.objectId===ID);
+  assert.ok(placement);const prep=st.furniture[placement.data.supportId],pot=st.objects[first.potId];
+  const memory=a.episodicMemories.find(m=>m.sourceEventId===placement.id);
+  assert.equal(memory?.observed.actorId,a.id);assert.equal(memory.observedTick,placement.tick);
+  const mealId=cooked(st)[0].data.mealId;
+  assert.equal(F.consumeMeal(st,mealId,F.remainingGrams(st.objects[mealId])).retired,true);
+  const contact=SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'pickup');
+  assert.ok(contact?.position);a.position={...contact.position};
+  start(st,a,{id:'inspectContainer',sourceId:pot.id,observedTick:st.tick});
+  until(()=>!a.action,'actual empty pot inspection',20);
+  assert.ok(K.readContainer(st,a,pot.id)?.fresh);
+  Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
+  const choices=()=>E.pantryCookingDecisionOption(st,a,{enumerate:true})||[];
+  const historical=()=>choices().find(c=>c.sourceId===prep.id&&c.observed.prepHistoryEventId===placement.id);
+  const center=P.deriveFurnitureSightSamples(prep).targetSamples[0].position;
+  let plan=null,remotePlan=null,localView=null,remoteView=null;
+  const nodes=[...SP.interactionPositions(st,{kind:'furniture',id:PANTRY},a,'default'),...Object.values(st.map.tiles).filter(t=>Math.max(Math.abs(t.x-center.x),Math.abs(t.y-center.y))<=4)];
+  for(const position of nodes){
+    const node=SP.normalizeNode(st,position,'floor');
+    if(!node||!SP.nodeWalkable(st,node,a)||!SP.floorNodeFitsMode(st,node,a,'walk')||(node.x===center.x&&node.y===center.y))continue;
+    a.position={...node};
+    if(SP.isAtInteraction(st,a,{kind:'furniture',id:prep.id},'default'))continue;
+    const potPos=SP.objectPosition(st,pot.id);if(node.x===potPos.x&&node.y===potPos.y)continue;
+    for(const facing of facings){
+      a.facing=facing;
+      if(P.classifyFurnitureVisualSensoryAvailability(st,a,prep)?.visualAvailable||!P.classifyObjectPointVisualAvailability(st,a,pot)?.visualAvailable)continue;
+      const candidate=historical();if(!candidate)continue;
+      if(candidate.observed.storageContact&&!plan){plan=candidate;localView={position:{...a.position},facing};}
+      if(!candidate.observed.storageContact&&!remotePlan){remotePlan=candidate;remoteView={position:{...a.position},facing};}
+      if(plan&&remotePlan)break;
+    }
+    if(plan&&remotePlan)break;
+  }
+  assert.ok(plan,'reachable unseen preparation support with visible cookware and real history');
+  assert.ok(remotePlan,'actual remote pantry plan with historical preparation support');
+  a.position=localView.position;a.facing=localView.facing;
+  const before=JSON.stringify(st);assert.deepEqual(historical(),plan);assert.equal(JSON.stringify(st),before);
+  assert.equal(plan.decisionContributors.find(c=>c.key==='fixedPreparationOperationHistory')?.sourceEventId,placement.id);
+  assert.ok(E.buildAction(a,plan));
+  assert.equal(E.buildAction(a,{...plan,observed:{...plan.observed,prepHistoryEventId:'forged'}}),null);
+  const memories=a.episodicMemories;a.episodicMemories=memories.filter(m=>m!==memory);
+  assert.equal(historical(),undefined);assert.equal(E.buildAction(a,plan),null);
+  a.episodicMemories=memories;
+  delete st.causes[placement.id];assert.equal(historical(),undefined);assert.equal(E.buildAction(a,plan),null);st.causes[placement.id]=placement;
+  const actor=placement.data.actor;placement.data.actor='zhou';assert.equal(historical(),undefined);placement.data.actor=actor;
+  prep.passageYielding={};assert.equal(historical(),undefined);delete prep.passageYielding;
+  st.reservations['furniture:'+prep.id]='zhou';assert.equal(historical(),undefined);delete st.reservations['furniture:'+prep.id];
+  a.position=remoteView.position;a.facing=remoteView.facing;
+  const remote={...remotePlan,decisionProviderId:'food.cooking'};
+  assert.equal(remote.needChainScore.information,true);
+  const boosted=E.applyNeedDrivenIntentChains(st,a,[remote])[0];
+  assert.ok(boosted.decisionContributors.some(c=>c.kind==='needChain'&&c.proof.some(n=>n.evidenceRefs.some(r=>r.key==='fixedPreparationOperationHistory'&&r.sourceEventId===placement.id))),'downstream proof cites history, not a current observation');
+  a.position=localView.position;a.facing=localView.facing;
+  while(Number(st.events[0].id.slice(1))<399)E.addEvent('prune boundary fixture','system');
+  assert.ok(st.causes[placement.id]);assert.ok(!st.events.some(e=>e.id===placement.id));
+  E.tick();
+  const selected=E.currentDecisionEvidence(a);
+  assert.equal(a.action?.kind,'cookMeal');assert.equal(a.action.sourceId,prep.id);
+  assert.ok(selected?.contributors.some(c=>c.key==='fixedPreparationOperationHistory'&&c.sourceEventId===placement.id));
+  assert.ok(st.causes[placement.id],'selected history survives provisional event prune');
+  assert.ok(st.events.some(e=>e.id==='e400'&&e.data.planLifecycle==='initialProvisional'));
+  valid(st);
+}
+console.log('Known fixed preparation history: real placement, private evidence, builder, downstream proof and provisional adoption: ok');

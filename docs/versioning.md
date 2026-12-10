@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.91.0 — Known Fixed Preparation Support Evidence
+
+Cooking Preparation v3 accepts the actor's retained own successful objectSupportPlacement episodic memory and canonical event for fixed preparation Furniture, with current contact/visual first. Passage-yielding Furniture is excluded from historical admission. Pantry and downstream proof share the resolver; the builder revalidates the historical reference. Selected initial Action evidence is protected through provisional plan to afterTick adoption, not all memories or candidates. No cookware location/contents inference, new knowledge schema, scoring formula, 2A or sustained provision acceptance. See [contract](food-r4a2-pantry-access.md).
+
 ## 11.90.0 — 3B Known Fixed Target Inspection
 
 Known fixed containment Furniture may be approached using the actor's own full contact inspection history or authored known storage assignment, independent of 32-tick content freshness. Current contact/visual evidence remains valid; unknown or stale contents are not new observations. Pantry, physical replenishment inspection and downstream storage evidence use the same query-local resolver; the existing builder revalidates and actual contact commits observations. Physical Replenishment v5 and Cooking Preparation v2 mark the consumer changes. No persistent position memory, movable tracking, geometry, freshness, solver, scoring formula or 2A change. See [contract](food-r4b-autonomous-supply.md).
@@ -29,7 +33,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.90.0-known-fixed-storage`。
+目前 overall runtime marker：`11.91.0-known-fixed-preparation`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 

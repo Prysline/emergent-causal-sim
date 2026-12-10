@@ -31,3 +31,7 @@ Follow-on 2A legal information leaf integration and 3B known target location ver
 ## 3B — fixed target location evidence
 
 Fixed storage approach evidence can now cite an actor's original full inspection or known storage assignment as well as current contact/visual evidence. This changes eligible candidates and their factual proof refs, not the generic solver, Information quality, formula, proof budget or required downstream capacity/equipment evidence. 2A remains independently gated.
+
+## Fixed preparation history
+
+Downstream preparation location evidence shares Cooking Preparation's current-contact/visual-first resolver; an unseen fixed preparation support can cite the actor's retained own successful operation and canonical event instead. This does not imply present cookware location, contents, surface capacity or a satisfied unknown. Selected matching initial Action contributor/proof event references are retained across provisional plan emission until ordinary Decision Evidence adoption. No hook ordering, graph, solver, generic Memory retention or physical replenishment provider contract changes.
