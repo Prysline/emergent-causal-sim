@@ -40,7 +40,7 @@ if(traceEnabled){
 }
 if(hashEnabled)report.stateHashes=stateHashes;
 let traceCursor=0;
-const recoveryOption=x=>x?.id==='eat'||x?.id==='cookMeal'||(x?.id==='externalSupply'&&x.mode==='physicalIngredient')||((x?.id==='inspectContainer'||x?.id==='transferContainedObjects')&&String(x.decisionProviderId||'').startsWith('food.'));
+const recoveryOption=x=>x?.id==='eat'||x?.id==='cookMeal'||(x?.id==='externalSupply'&&x.mode==='physicalIngredient')||((x?.id==='inspectContainer'||x?.id==='transferContainedObjects'||x?.id==='observeArea')&&String(x.decisionProviderId||'').startsWith('food.'));
 function observeCandidateDecisions(){
  if(!traceEnabled)return;
  const rows=candidateTraces.slice(traceCursor);traceCursor=candidateTraces.length;

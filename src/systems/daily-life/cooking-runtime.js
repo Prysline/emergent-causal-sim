@@ -329,6 +329,9 @@
     return choices.find(current=>current?.id==='transferContainedObjects'&&
       ['sourceId','destinationId','storageAssignmentId','objectClass','autonomous'].every(k=>current[k]===choice[k]))||null;
   }
+  function physicalSupplyCarrierEligible(st,a,carrier){
+    return carrier.portable===true&&carrier.objectContainment===true&&carrier.resourceContainer!==true&&carrier.cookingEligible!==true&&!carrier.canEatFrom&&O.canHoldObject(st,a,carrier);
+  }
   function physicalReplenishmentOption(st,a,priorOptions=null,{enumerate=false}={}){
     const K=window.SimContainerKnowledge,I=window.SimIngredient,S=window.SimObjectStorageVolume;
     if(a?.kind!=='human'||a.offMap||a.held)return rejectFoodCandidate('supply.actorOrHandsUnavailable');
@@ -384,8 +387,7 @@
       const sample=I.createIngredientObject({id:'replenishment-sample',typeId:source.ingredientTypeId,containedBy:'sample'});
       const unitVolume=S.physicalVolumeCubicMeters(sample);
       for(const carrier of Object.values(st.objects||{})){
-        if(carrier.portable!==true||carrier.objectContainment!==true||carrier.resourceContainer===true||carrier.cookingEligible===true||carrier.canEatFrom
-          ||!O.canHoldObject(st,a,carrier))continue;
+        if(!physicalSupplyCarrierEligible(st,a,carrier))continue;
         const target=containerInspectionTarget(st,a,carrier.id);
         if(!target){noteFoodCandidateRejection('supply.carrierNotKnownReachable',{targetId:carrier.id});continue;}
         const memory=K.readContainer(st,a,carrier.id),capacity=S.storageOf(carrier).capacityCubicMeters;
@@ -544,22 +546,72 @@
     }
     return forOption;
   }
+  // Only positive current vision can close this information gap. Hidden pot
+  // identity, contents, diagnostic reasons and counterfactual viewpoints are not inputs.
+  function observedCookingEquipment(st,a){
+    if(P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return false;
+    return Object.values(st.furniture||{}).filter(f=>f.cookingStation===true).some(station=>C.potsOnStation(st,station.id).some(pot=>P.classifyObjectPointVisualAvailability(st,a,pot).visualAvailable===true));
+  }
+  function equipmentObservationOptions(st,a,prior=null){
+    if(a.kind!=='human'||a.offMap||a.held||!(a.needs?.hunger>0)||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a)||
+      (prior?prior.some(x=>x.id==='eat'):E.canSatisfyHunger(a))||observedCookingEquipment(st,a))return [];
+    // Missing cookware vision is not a blocker for an independently actionable
+    // supply step. Protect a currently known reachable carrier opportunity also
+    // while a legal storage inspection is pending; turning can lose that evidence.
+    const supply=prior?prior.filter(x=>x.decisionProviderId==='food.physicalReplenishment'):[physicalReplenishmentOption(st,a)];
+    const positive=supply.filter(x=>x?.score>0);
+    if(positive.some(x=>x.id==='externalSupply'&&x.mode==='physicalIngredient'&&x.autonomous===true))return [];
+    if(positive.some(x=>x.id==='inspectContainer')&&Object.values(st.objects||{}).some(carrier=>physicalSupplyCarrierEligible(st,a,carrier)&&containerInspectionTarget(st,a,carrier.id)))return [];
+    const furniture=Object.values(st.furniture||{}).filter(f=>!f.passageYielding).sort((x,y)=>x.id.localeCompare(y.id));
+    const anchors=[...knownPreparationSupports(st,a,furniture),...furniture.filter(f=>f.cookingStation===true).flatMap(f=>furnitureCurrentEvidence(st,a,f)?[{f,evidence:{kind:'observation',key:'currentCookingStation',role:'evidence',sourceId:f.id,observedTick:st.tick}}]:[])];
+    anchors.sort((x,y)=>Number(!!y.evidence.sourceEventId)-Number(!!x.evidence.sourceEventId)||Number(!!y.f.cookingStation)-Number(!!x.f.cookingStation)||x.f.id.localeCompare(y.f.id));
+    const here=SP.nodeForAgent(st,a);if(!here||!anchors.length)return [];
+    const L=window.SimLocomotion,dirs=L.FACING_DIRECTIONS,reverse=dirs[(dirs.indexOf(a.facing)+4)%8],turnCost=L.angularCost(a.facing,reverse);
+    function candidate({f,evidence},mode,node,distance,travelTime){
+      const cost=turnCost+distance*1.8;
+      return {id:'observeArea',observationPurpose:'food.currentEquipment',mode,sourceId:f.id,targetTile:{...node},observedTick:st.tick,travelTime,score:0,
+        needChainScore:{localBase:0,cost,effect:'equipmentInformation',information:true},why:['目前缺少料理設備視覺資訊','依合法已知地點與實際視野觀察'],
+        decisionContributors:[evidence,{kind:'spatial',key:'observationTraversalCost',role:'cost',value:distance},{kind:'locomotion',key:'observationAngularCost',role:'cost',value:turnCost}]};
+    }
+    const local=candidate(anchors[0],'local',here,0,0),out=[];
+    if(E.observationRetryAllowed(st,a,local))out.push(local);
+    let best=null;
+    for(const anchor of anchors){
+      // A failed local scan must not suppress an untried fixed-anchor approach.
+      const identity={observationPurpose:'food.currentEquipment',mode:'anchor',sourceId:anchor.f.id,decisionContributors:[anchor.evidence]};
+      if(!E.observationRetryAllowed(st,a,identity))continue;
+      const nodes=(anchor.f.cookingStation?SP.interactionPositions(st,{kind:'furniture',id:anchor.f.id},a,'default'):SP.supportContactNodes(st,anchor.f.id,a))
+        .filter(node=>node.surfaceId==='floor'&&!SP.nodeSame(st,node,here)&&SP.floorNodeFitsMode(st,node,a,'walk'));
+      const result=SP.bestCandidateNodeResult(st,a,nodes,{mode:'auto'});
+      if(!Number.isFinite(result?.objectiveCost)||!Number.isFinite(result.route?.travelTime))continue;
+      const option=candidate(anchor,'anchor',result.node,result.objectiveCost,result.route.travelTime);
+      if(!best||option.needChainScore.cost<best.needChainScore.cost)best=option;
+    }
+    if(best)out.push(best);
+    noteFoodDetail('equipment.observationOpportunity',{local:out.some(x=>x.mode==='local'),anchor:!!best});
+    return out;
+  }
+  E.registerObservationPurpose('food.currentEquipment',{options:equipmentObservationOptions,observed:observedCookingEquipment});
+  E.equipmentObservationOptions=equipmentObservationOptions;
+  E.registerDecisionOptionProvider('food.equipmentObservation',traceFoodProvider('food.equipmentObservation',(st,a,prior)=>initialGroup('food.equipmentObservation',equipmentObservationOptions(st,a,prior),true)),492);
+
   function foodNeedChain(st,a,options){
     if(a.kind!=='human'){noteFoodDetail('chain.actorIneligible');return null;}
     if(!(a.needs?.hunger>0)){noteFoodDetail('chain.noPositiveHunger');return null;}
     if(options.some(x=>x.id==='eat')){noteFoodDetail('chain.directEatAvailable');return null;}
-    const rootId='hunger:satisfyHunger',nodes=[],rootAlternatives=[],stored=[],carried=[],storageInfo=[];
+    const rootId='hunger:satisfyHunger',nodes=[],rootAlternatives=[],stored=[],carried=[],storageInfo=[],equipmentInfo=[];
     const branch=(id,alternatives)=>({id,availability:'unmet',alternatives});
     let downstream;
     for(let candidateRef=0;candidateRef<options.length;candidateRef++){
       const option=options[candidateRef],component=option.needChainScore;
       if(!component||!String(option.decisionProviderId||'').startsWith('food.'))continue;
-      const id='food:candidate:'+JSON.stringify([option.decisionProviderId,option.id,component.effect,...['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId'].map(k=>option[k]??null)]);
+      const id='food:candidate:'+JSON.stringify([option.decisionProviderId,option.id,component.effect,...(component.effect==='equipmentInformation'?[option.mode]:[]),...['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId'].map(k=>option[k]??null)]);
       nodes.push({id,candidateRef,availability:component.information?'information':'supported'});
       const alternative=[id];
       if(E.candidateFeasibilityTracing?.())E.noteCandidateFeasibility('downstreamStart',{candidateRef});
-      downstream??=downstreamCookingEvidenceQuery(st,a);
-      const proof=downstream(option,component),proofId='food:downstream:'+id;
+      const equipment=component.effect==='equipmentInformation';
+      if(!equipment)downstream??=downstreamCookingEvidenceQuery(st,a);
+      const proof=equipment?{availability:'satisfied',evidenceRefs:option.decisionContributors.filter(x=>x.role==='evidence')}:downstream(option,component),proofId=(equipment?'food:observationOpportunity:':'food:downstream:')+id;
       if(E.candidateFeasibilityTracing?.())E.noteCandidateFeasibility('downstreamProof',{candidateRef,nodeId:proofId,availability:proof.availability,evidenceRefs:(proof.evidenceRefs||[]).map(x=>({...x}))});
       nodes.push({id:proofId,...proof});
       // Visit evidence before the candidate so unsupported branches cannot
@@ -570,12 +622,14 @@
         case'storedIngredient':stored.push(alternative);break;
         case'carriedIngredient':case'cargoInformation':carried.push(alternative);break;
         case'storageInformation':storageInfo.push(alternative);break;
+        case'equipmentInformation':equipmentInfo.push(alternative);break;
         default:throw new Error('Unknown Food need-chain effect: '+component.effect);
       }
     }
     if(storageInfo.length){nodes.push(branch('food:storageInformation',storageInfo));stored.push(['food:storageInformation']);}
     if(carried.length){nodes.push(branch('food:carriedIngredient',carried));stored.push(['food:carriedIngredient']);}
     if(stored.length){nodes.push(branch('food:storedIngredient',stored));rootAlternatives.push(['food:storedIngredient']);}
+    rootAlternatives.push(...equipmentInfo);
     if(!rootAlternatives.length){noteFoodDetail('chain.noFoodCandidate');return null;}
     nodes.push(branch(rootId,rootAlternatives));
     return {rootId,rootMotive:E.baseUtilityForAction(a,'eat'),pressure:a.needs.hunger,nodes};

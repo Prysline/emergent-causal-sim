@@ -199,6 +199,19 @@ await page.evaluate(()=>{
 });
 await page.waitForSelector('[data-v1140-player-explanation]');
 assert.match(await page.locator('[data-v1140-player-explanation]').innerText(),/目前不能直接進食/);
+// Browser production initial observation decision and the existing player projection.
+const observation=await page.evaluate(()=>{
+  const E=window.SimEngine,SP=window.SimSpatial,P=window.SimPerception;
+  E.reset(20260911);const st=E.getState(),a=st.agents.zhen;
+  delete st.objects.readyMealF0;delete st.objects.ingredientA1;
+  for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;
+  Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
+  a.position={...SP.normalizeNode(st,{x:13,y:2},'floor')};a.posture={kind:'standing',slotId:null,furnitureId:null};a.facing='northEast';
+  E.tick();const selected={kind:a.action?.kind,label:E.actionLabel(a),explanation:E.residentActionExplanation(st,a),quality:E.currentDecisionEvidence(a)?.contributors.find(c=>c.kind==='needChain')?.quality};
+  E.tick();return {...selected,facing:a.facing,visible:P.classifyObjectPointVisualAvailability(st,a,st.objects.potA).visualAvailable,issues:window.SimValidator.validateState(st).issues.map(x=>x.code)};
+});
+assert.equal(observation.kind,'observeArea');assert.match(observation.label,/觀察周圍/);assert.match(observation.explanation,/目前不能直接進食/);
+assert.equal(observation.quality,.75);assert.equal(observation.facing,'southWest');assert.equal(observation.visible,true);assert.deepEqual(observation.issues,[]);
 assert.deepEqual(pageErrors,[],'Browser must not report uncaught errors');
 await browser.close();
 console.log('Browser Food Meal Serving v1 canonical Inspector and map projection QA: ok');

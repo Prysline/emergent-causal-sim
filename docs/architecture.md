@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.92.0 — Current Equipment Observation Acquisition
+
+Bounded `observeArea` Action with Food as its first information-purpose consumer. Current-position reverse turn or actual movement to actor-known fixed geometry, no hidden cookware targeting. Explicit Information Leaf; existing Need Chain solver and contents knowledge unchanged. Private failed-opportunity retry, exact Decision Evidence adoption and existing preemption. Action and Decision Evidence generations advance; Perception, Locomotion, Cooking Preparation and Container Knowledge stay unchanged. See [contract](food-current-equipment-observation.md).
+
 ## 11.91.0 — Known Fixed Preparation Support Evidence
 
 Cooking Preparation v3 accepts the actor's retained own successful objectSupportPlacement episodic memory and canonical event for fixed preparation Furniture, with current contact/visual first. Passage-yielding Furniture is excluded from historical admission. Pantry and downstream proof share the resolver; the builder revalidates the historical reference. Selected initial Action evidence is protected through provisional plan to afterTick adoption, not all memories or candidates. No cookware location/contents inference, new knowledge schema, scoring formula, 2A or sustained provision acceptance. See [contract](food-r4a2-pantry-access.md).
@@ -35,7 +39,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.91.0-known-fixed-preparation`。
+目前 runtime marker：`11.92.0-current-equipment-observation`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

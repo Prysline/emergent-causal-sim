@@ -9,6 +9,7 @@
     const out={kind:action.kind,started:action.started};
     for(const key of ['targetAgent','targetObject','destinationId','sourceId','resource','exitId','targetPlacement'])if(action[key]!=null)out[key]=clone(action[key]);
     if(action.kind==='externalSupply'&&action.mode==='physicalIngredient')for(const key of ['mode','carrierId','unitLimit','autonomous'])out[key]=clone(action[key]??null);
+    if(action.kind==='observeArea')for(const key of ['mode','observationPurpose'])out[key]=action[key];
     if(action.kind==='inspectContainer')out.containerKind=action.containerKind;
     if(action.kind==='transferContainedObjects'&&action.autonomous)for(const key of ['autonomous','storageAssignmentId','objectClass'])out[key]=clone(action[key]);
     if(action.targetTile!=null)out.targetTile=clone(action.targetTile);
@@ -19,7 +20,7 @@
     const action=a?.action,evidence=a?.decisionEvidence,ctx=evidence?.action;
     if(!action||!evidence||!ctx||action.decisionId!==evidence.id||ctx.kind!==action.kind||ctx.started!==action.started)return false;
     if(evidence.intentId&&action.intentId!==evidence.intentId)return false;
-    for(const key of ['targetAgent','targetObject','destinationId','sourceId','resource','exitId','targetPlacement','targetTile','mode','carrierId','unitLimit','autonomous','containerKind','storageAssignmentId','objectClass'])if(Object.prototype.hasOwnProperty.call(ctx,key)&&!sameValue(ctx[key],action[key]??null))return false;
+    for(const key of ['targetAgent','targetObject','destinationId','sourceId','resource','exitId','targetPlacement','targetTile','mode','carrierId','unitLimit','autonomous','containerKind','storageAssignmentId','objectClass','observationPurpose'])if(Object.prototype.hasOwnProperty.call(ctx,key)&&!sameValue(ctx[key],action[key]??null))return false;
     return true;
   }
   function selectedSocialTargetContributor(st,a,action,source){
@@ -48,7 +49,8 @@
       if(!action||action.decisionId||!thought||thought.tick!==st.tick||action.started!==st.tick||pick?.id!==action.kind)continue;
       if(pick.targetAgent&&action.targetAgent!==pick.targetAgent)continue;
       if(pick.decisionContributors?.some(c=>c.kind==='needChain')&&
-        ['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId'].some(k=>pick[k]!=null&&!sameValue(pick[k],action[k])))continue;
+        ['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId','observationPurpose'].some(k=>pick[k]!=null&&!sameValue(pick[k],action[k])))continue;
+      if(pick.id==='observeArea'&&!sameValue(pick.targetTile,action.targetTile))continue;
       adoptDecisionEvidence(st,a,action,{source:{type:'initialDeliberation',tick:thought.tick,intentKind:a.activeIntent?.kind||null,providerId:pick.decisionProviderId||null,socialBidId:pick.socialBidId||null},contributors:pick.decisionContributors||[],utility:Number.isFinite(pick.score)?pick.score:null});
     }
   }

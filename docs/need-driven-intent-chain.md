@@ -35,3 +35,7 @@ Fixed storage approach evidence can now cite an actor's original full inspection
 ## Fixed preparation history
 
 Downstream preparation location evidence shares Cooking Preparation's current-contact/visual-first resolver; an unseen fixed preparation support can cite the actor's retained own successful operation and canonical event instead. This does not imply present cookware location, contents, surface capacity or a satisfied unknown. Selected matching initial Action contributor/proof event references are retained across provisional plan emission until ordinary Decision Evidence adoption. No hook ordering, graph, solver, generic Memory retention or physical replenishment provider contract changes.
+
+## Current equipment observation acquisition
+
+A separate Food `equipmentInformation` Information Leaf requires its own legal known-anchor/current-position opportunity proof, not a satisfied unknown physical prerequisite. The existing solver, depth/quality/formula and ranking limits stay unchanged. See [observation contract](food-current-equipment-observation.md).
