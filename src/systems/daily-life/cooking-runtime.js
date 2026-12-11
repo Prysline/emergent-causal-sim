@@ -329,6 +329,9 @@
     return choices.find(current=>current?.id==='transferContainedObjects'&&
       ['sourceId','destinationId','storageAssignmentId','objectClass','autonomous'].every(k=>current[k]===choice[k]))||null;
   }
+  function physicalSupplyCarrierEligible(st,a,carrier){
+    return carrier.portable===true&&carrier.objectContainment===true&&carrier.resourceContainer!==true&&carrier.cookingEligible!==true&&!carrier.canEatFrom&&O.canHoldObject(st,a,carrier);
+  }
   function physicalReplenishmentOption(st,a,priorOptions=null,{enumerate=false}={}){
     const K=window.SimContainerKnowledge,I=window.SimIngredient,S=window.SimObjectStorageVolume;
     if(a?.kind!=='human'||a.offMap||a.held)return rejectFoodCandidate('supply.actorOrHandsUnavailable');
@@ -384,8 +387,7 @@
       const sample=I.createIngredientObject({id:'replenishment-sample',typeId:source.ingredientTypeId,containedBy:'sample'});
       const unitVolume=S.physicalVolumeCubicMeters(sample);
       for(const carrier of Object.values(st.objects||{})){
-        if(carrier.portable!==true||carrier.objectContainment!==true||carrier.resourceContainer===true||carrier.cookingEligible===true||carrier.canEatFrom
-          ||!O.canHoldObject(st,a,carrier))continue;
+        if(!physicalSupplyCarrierEligible(st,a,carrier))continue;
         const target=containerInspectionTarget(st,a,carrier.id);
         if(!target){noteFoodCandidateRejection('supply.carrierNotKnownReachable',{targetId:carrier.id});continue;}
         const memory=K.readContainer(st,a,carrier.id),capacity=S.storageOf(carrier).capacityCubicMeters;
@@ -553,6 +555,13 @@
   function equipmentObservationOptions(st,a,prior=null){
     if(a.kind!=='human'||a.offMap||a.held||!(a.needs?.hunger>0)||P.lacksVisualPoseEnvelopeForSupportedLocomotion(a)||
       (prior?prior.some(x=>x.id==='eat'):E.canSatisfyHunger(a))||observedCookingEquipment(st,a))return [];
+    // Missing cookware vision is not a blocker for an independently actionable
+    // supply step. Protect a currently known reachable carrier opportunity also
+    // while a legal storage inspection is pending; turning can lose that evidence.
+    const supply=prior?prior.filter(x=>x.decisionProviderId==='food.physicalReplenishment'):[physicalReplenishmentOption(st,a)];
+    const positive=supply.filter(x=>x?.score>0);
+    if(positive.some(x=>x.id==='externalSupply'&&x.mode==='physicalIngredient'&&x.autonomous===true))return [];
+    if(positive.some(x=>x.id==='inspectContainer')&&Object.values(st.objects||{}).some(carrier=>physicalSupplyCarrierEligible(st,a,carrier)&&containerInspectionTarget(st,a,carrier.id)))return [];
     const furniture=Object.values(st.furniture||{}).filter(f=>!f.passageYielding).sort((x,y)=>x.id.localeCompare(y.id));
     const anchors=[...knownPreparationSupports(st,a,furniture),...furniture.filter(f=>f.cookingStation===true).flatMap(f=>furnitureCurrentEvidence(st,a,f)?[{f,evidence:{kind:'observation',key:'currentCookingStation',role:'evidence',sourceId:f.id,observedTick:st.tick}}]:[])];
     anchors.sort((x,y)=>Number(!!y.evidence.sourceEventId)-Number(!!x.evidence.sourceEventId)||Number(!!y.f.cookingStation)-Number(!!x.f.cookingStation)||x.f.id.localeCompare(y.f.id));

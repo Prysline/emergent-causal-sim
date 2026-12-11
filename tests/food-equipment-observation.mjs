@@ -6,9 +6,10 @@ const E=SimEngine,A=SimWorldAuthoring,W=SimWorld,SP=SimSpatial,P=SimPerception,V
 let doc;
 E.configureResetStateSource('equipment-observation-regression',seed=>W.createInitialStateFromAuthoring(doc,seed));
 const copy=x=>JSON.parse(JSON.stringify(x));
-function reset({food=false}={}){
+function reset({food=false,supplyOnly=false}={}){
   doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);delete doc.entities.objects.readyMealF0;
   if(!food)delete doc.entities.objects.ingredientA1;
+  if(supplyOnly){delete doc.entities.objects.potA;delete doc.furniture.bookshelfA;}
   E.reset(20260911);const st=E.getState(),a=st.agents.zhen;
   for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;
   Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
@@ -103,4 +104,25 @@ function until(predicate,limit=80){for(let i=0;i<limit&&!predicate();i++)E.tick(
   a.needs.thirst=100;assert.ok(E.canDrinkResource(a,'water'));E.tick();
   assert.equal(a.action?.kind,'drinkWater');assert.deepEqual(a.observationFailures,[]);assert.equal(outcome(st,a),undefined);valid(st);
 }
-console.log('Current equipment observation: production W1/W2/W3, hidden evidence, retry and interruption: ok');
+// A missing cookware view cannot displace an independent, currently actionable
+// logistics opportunity. Both normal and high-Hunger production decisions must
+// preserve the observed carrier through the real storage inspection and supply.
+for(const hunger of [65,100]){
+  const {st,a}=reset({supplyOnly:true});place(st,a,13,2,'south');a.needs.hunger=hunger;
+  assert.equal(E.physicalReplenishmentOption(st,a)?.id,'inspectContainer');
+  assert.ok(E.containerInspectionTarget(st,a,'basketA'));
+  const before=JSON.stringify(st);
+  assert.deepEqual(E.equipmentObservationOptions(st,a),[]);
+  assert.equal(JSON.stringify(st),before);
+  E.tick();assert.equal(a.action?.kind,'inspectContainer');
+  assert.ok(!st.thoughts[a.id].options.some(x=>x.id==='observeArea'));
+  until(()=>!a.action);assert.equal(a.facing,'south');
+  assert.ok(K.readContainer(st,a,'pantryA')?.fresh);
+  assert.equal(E.physicalReplenishmentOption(st,a)?.id,'externalSupply');
+  assert.deepEqual(E.equipmentObservationOptions(st,a),[]);
+  E.tick();assert.equal(a.action?.kind,'externalSupply');
+  assert.ok(!st.thoughts[a.id].options.some(x=>x.id==='observeArea'));
+  assert.ok(E.currentDecisionEvidence(a)?.contributors.some(c=>c.key==='containerFoodShortage'));
+  assert.deepEqual(a.observationFailures,[]);valid(st);
+}
+console.log('Current equipment observation: production W1/W2/W3, hidden evidence, retry, interruption and independent supply: ok');
