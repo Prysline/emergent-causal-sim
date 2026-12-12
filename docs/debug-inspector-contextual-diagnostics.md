@@ -66,3 +66,7 @@ No new persisted Debug truth is introduced.
 ## Regression boundary
 
 Node coverage locks the presentation-only ownership, source ordering, labels, authority reuse, version boundaries, category-nav placement, second-layer sticky contract, collapsed structured values, Animal move-away candidate visibility, and mobile single-column diagnostic layout. Browser coverage uses a controlled conflict fixture rather than a fixed emergent story, then checks desktop/mobile category switching, `All` completeness, shared-content-before-navigation ordering, sticky-layer offsets, contextual diagnostic visibility, historical/current labeling, `animalMoveAway` visibility, validator cleanliness, internal category scrolling, and document/card overflow.
+
+## Unified Sleep Disturbance v1
+
+The debug sleep disturbance panel projects the shared evaluator at the actor's current position and the actor-owned latest `sleepEntryDeferred` evidence; it does not infer remote target noise, recompute formulas, or replace historical Decision Evidence. Inspector generation: `11.94.0-debug-sleep-disturbance`.

@@ -40,3 +40,7 @@ Current projection marker:
 ## Out of scope
 
 This patch does not recalibrate wake probability or stimulus intensity, add personality or moral judgement, implement Visual / Auditory / Tactile perception, change Agent Orientation / turn execution, or define emergency wake appraisal. The first bounded wake-interruption appraisal is intentionally narrow and can be replaced by richer context-specific appraisal only through a later explicit contract change.
+
+## Unified Sleep Disturbance v1
+
+Persistent `sleepWake` has no contact/attention actor attribution. Successful instantaneous wake keeps its stimulus intensity, chance and roll. Failed stimuli retain their original target non-observation even if that target wakes independently before deferred core-event observation in the same tick; the canonical failed outcome and cause IDs establish that boundary.

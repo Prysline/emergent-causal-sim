@@ -1,7 +1,7 @@
 (() => {
   const E=window.SimEngine,SP=window.SimSpatial,U=window.SimUsage,SC=window.SimSleepConflict,AC=window.SimAgentCarry,UI=window.SimUI;
   if(!E?.intentLabel||!SP||!U||!SC||!AC||typeof document==='undefined')return;
-  const DEBUG_VERSION='11.57.0-debug-inspector-sleep-animal-resolution';
+  const DEBUG_VERSION='11.94.0-debug-sleep-disturbance';
   const VIEW_DEFS=Object.freeze([
     ['overview','Overview'],['decision','Decision / Intent'],['execution','Execution / Physical'],['world','World / Spatial'],['perception','Perception / Memory'],['social','Social / Affect'],['all','All']
   ]);

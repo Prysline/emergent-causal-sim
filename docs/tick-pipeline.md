@@ -328,3 +328,7 @@ PR #45 / #46 的 timing regressions是這個 lifecycle 的 compatibility contrac
 - presentation hook / decorator 的 exact ordering 另由 presentation / browser regression 鎖定；它們不能被誤讀成 simulation pipeline stage。
 
 若 source registry、focused regression 與本文不一致，以 current executable source + regression 為準，並在同一修正中同步本文；不得讓舊文件 ordering 反過來覆蓋現行已驗證 runtime。
+
+## Unified Sleep Disturbance v1
+
+No runtime hook is added or reordered. The existing tick advances time/noise TTL and needs drift; sleeping execution applies existing recovery, then evaluates persistent disturbance on the updated state. Entry uses the same admission/actual local opportunity check before settle; interaction wake still uses the existing RNG path.
