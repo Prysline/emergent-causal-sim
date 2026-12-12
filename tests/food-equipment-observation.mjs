@@ -6,10 +6,11 @@ const E=SimEngine,A=SimWorldAuthoring,W=SimWorld,SP=SimSpatial,P=SimPerception,V
 let doc;
 E.configureResetStateSource('equipment-observation-regression',seed=>W.createInitialStateFromAuthoring(doc,seed));
 const copy=x=>JSON.parse(JSON.stringify(x));
-function reset({food=false,supplyOnly=false}={}){
+function reset({food=false,supplyOnly=false,cargo=false}={}){
   doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);delete doc.entities.objects.readyMealF0;
   if(!food)delete doc.entities.objects.ingredientA1;
   if(supplyOnly){delete doc.entities.objects.potA;delete doc.furniture.bookshelfA;}
+  if(cargo)doc.entities.objects.unloadWitness=SimIngredient.createIngredientObject({id:'unloadWitness',typeId:'A',containedBy:'basketA'});
   E.reset(20260911);const st=E.getState(),a=st.agents.zhen;
   for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;
   Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
@@ -125,4 +126,84 @@ for(const hunger of [65,100]){
   assert.ok(E.currentDecisionEvidence(a)?.contributors.some(c=>c.key==='containerFoodShortage'));
   assert.deepEqual(a.observationFailures,[]);valid(st);
 }
-console.log('Current equipment observation: production W1/W2/W3, hidden evidence, retry, interruption and independent supply: ok');
+// U1: real private cargo inspection, independently legal unload, real initial
+// adoption and transfer. The explicit prior=[] query isolates observation's
+// own opportunity before the new admission guard; it is not a decision override.
+function unloadingWitness(){
+  const {st,a}=reset({supplyOnly:true,cargo:true});
+  place(st,a,13,2,'south');
+  assert.ok(E.containerInspectionTarget(st,a,'basketA'));
+  const inspect={id:'inspectContainer',sourceId:'basketA',observedTick:st.tick};
+  a.action=E.buildAction(a,inspect);assert.ok(a.action);E.ensureIntentForAction(st,a);
+  until(()=>!a.action);
+  const knowledge=K.readContainer(st,a,'basketA');
+  assert.ok(knowledge?.recentItems.some(x=>x.objectId==='unloadWitness'));
+  assert.equal(st.causes[knowledge.sourceEventId]?.data?.actor,a.id);
+  // Controlled later standing opportunity, preserving the real own inspection.
+  let observation,unload;
+  for(const pos of SP.interactionPositions(st,{kind:'furniture',id:'pantryA'},a,'default')){
+    for(const facing of SimLocomotion.FACING_DIRECTIONS){
+      place(st,a,pos.x,pos.y,facing);
+      unload=(E.physicalUnloadingOption(st,a,{enumerate:true})||[]).find(x=>x.id==='transferContainedObjects'&&x.score>0);
+      observation=options(st,a).find(x=>x.mode==='local');
+      if(unload&&observation)break;
+    }
+    if(unload&&observation)break;
+  }
+  assert.ok(unload&&observation,'actual unload and equipment information opportunities must coexist');
+  assert.deepEqual(K.readContainer(st,a,'basketA'),knowledge);
+  return {st,a,unload,observation};
+}
+{
+  const {st,a,unload,observation}=unloadingWitness();
+  const tagged={...unload,decisionProviderId:'food.physicalUnloading'};
+  const before=JSON.stringify(st);
+  assert.deepEqual(E.equipmentObservationOptions(st,a,[tagged]),[]);
+  assert.deepEqual(E.equipmentObservationOptions(st,a),[]);
+  assert.equal(E.buildAction(a,observation),null,'builder must revalidate independent unload');
+  assert.equal(JSON.stringify(st),before);
+  // U2/U3: cargo inspection alone and nonpositive unload are not protection.
+  // Fixture-only prior enumeration probes do not execute or mutate the world.
+  // Real stale cargo admission from the existing authority, in a controlled
+  // query-only time-boundary fixture (restore the tick before actual execution).
+  const tick=st.tick;
+  try{
+    st.tick+=32;
+    const stale=(E.physicalUnloadingOption(st,a,{enumerate:true})||[]).map(x=>({...x,decisionProviderId:'food.physicalUnloading'}));
+    assert.ok(stale.some(x=>x.id==='inspectContainer'&&x.needChainScore.effect==='cargoInformation'));
+    assert.ok(!stale.some(x=>x.id==='transferContainedObjects'));
+    assert.ok(E.equipmentObservationOptions(st,a,stale).some(x=>x.mode==='local'));
+    assert.ok(E.equipmentObservationOptions(st,a).some(x=>x.mode==='local'));
+    assert.deepEqual(E.equipmentObservationOptions(st,a,[...stale,tagged]),[]);
+  }finally{st.tick=tick;}
+  assert.ok(E.equipmentObservationOptions(st,a,[{...tagged,score:0}]).some(x=>x.mode==='local'));
+  st.reservations['object:basketA']='zhou';
+  try{
+    const current=(E.physicalUnloadingOption(st,a,{enumerate:true})||[]);
+    assert.ok(!current.some(x=>x.id==='transferContainedObjects'&&x.score>0));
+    assert.ok(E.equipmentObservationOptions(st,a,current.map(x=>({...x,decisionProviderId:'food.physicalUnloading'}))).some(x=>x.mode==='local'));
+  }finally{delete st.reservations['object:basketA'];}
+  assert.equal(JSON.stringify(st),before);
+  Object.assign(a.needs,{hunger:100,thirst:0,fatigue:0,sleepNeed:0,social:0});
+  E.tick();
+  assert.equal(a.action?.kind,'transferContainedObjects');
+  assert.equal(a.action.autonomous,true);
+  assert.ok(!st.thoughts[a.id].options.some(x=>x.id==='observeArea'));
+  assert.equal(E.currentDecisionEvidence(a)?.action.sourceId,'basketA');
+  until(()=>st.objects.unloadWitness.containedBy==='pantryA',240);
+  assert.ok(st.events.some(e=>e.data?.action==='objectContainerTransfer'&&e.data.actor===a.id));
+  valid(st);
+}
+// U5: with the same legal unload and missing equipment, other needs still
+// compete normally; a legitimate sleep opportunity may win.
+{
+  const {st,a}=unloadingWitness();
+  Object.assign(a.needs,{hunger:25,thirst:0,fatigue:20,sleepNeed:90,social:0});
+  assert.ok((E.physicalUnloadingOption(st,a,{enumerate:true})||[]).some(x=>x.id==='transferContainedObjects'&&x.score>0));
+  E.tick();
+  assert.ok(st.thoughts[a.id].options.some(x=>x.id==='transferContainedObjects'&&x.score>0));
+  assert.ok(!st.thoughts[a.id].options.some(x=>x.id==='observeArea'));
+  assert.equal(a.action?.kind,'sleep');
+  valid(st);
+}
+console.log('Current equipment observation: production W1/W2/W3, hidden evidence, retry, interruption and independent supply/unloading: ok');

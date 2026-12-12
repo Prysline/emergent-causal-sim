@@ -19,6 +19,11 @@ on:
         type: string
         required: false
         default: ''
+      food_semantic_comparison:
+        description: 'Compare changed simulation semantics to exact baseline; still require head trace-on/off parity'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   node-regression:
@@ -33,6 +38,7 @@ jobs:
     timeout-minutes: 60
     env:
       FOOD_PARITY_BASE: ${{ inputs.food_parity_base }}
+      FOOD_SEMANTIC_COMPARISON: ${{ inputs.food_semantic_comparison }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +57,7 @@ jobs:
           node-version: 22
       - run: node --check tests/diagnostics/food-cycle.mjs
       - name: Validate optional parity base
-        if: ${{ env.FOOD_PARITY_BASE != '' }}
+        if: ${{ env.FOOD_PARITY_BASE != '' || inputs.food_semantic_comparison }}
         env:
           PARITY_BASE: ${{ env.FOOD_PARITY_BASE }}
         run: |
@@ -73,7 +79,7 @@ jobs:
           mkdir -p artifacts/food-r4c1/baseline
           cp tests/diagnostics/food-cycle.mjs food-parity-base/tests/diagnostics/food-cycle.mjs
           cd food-parity-base
-          GITHUB_SHA="$PARITY_BASE" FOOD_CYCLE_HASHES=1 FOOD_CYCLE_OUT=../artifacts/food-r4c1/baseline node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" | tee ../artifacts/food-r4c1/baseline/ci.log
+          GITHUB_SHA="$PARITY_BASE" FOOD_RESERVATION_TRACE=$([[ "$FOOD_SEMANTIC_COMPARISON" == "true" ]] && echo 1 || echo 0) FOOD_CYCLE_HASHES=1 FOOD_CYCLE_OUT=../artifacts/food-r4c1/baseline node tests/diagnostics/food-cycle.mjs --case="$CASE" --seed="$SEED" --ticks="$TICKS" | tee ../artifacts/food-r4c1/baseline/ci.log
       - name: Observe production Engine ticks
         env:
           CASE: ${{ matrix.case }}
@@ -114,7 +120,10 @@ jobs:
           assert.equal(base.seed,head.seed);
           assert.equal(base.completedTicks,head.completedTicks);
           assert.equal(base.stateHashes.length,base.requestedTicks+1);
-          assert.deepEqual(head.stateHashes,base.stateHashes);
+          const semanticComparison=process.env.FOOD_SEMANTIC_COMPARISON==='true';
+          assert.equal(head.stateHashes.length,head.requestedTicks+1);
+          if(!semanticComparison)assert.deepEqual(head.stateHashes,base.stateHashes);
+          else assert.notEqual(base.sha,head.sha,'semantic comparison requires a different exact baseline');
           assert.equal(headOff.sha,head.sha);
           assert.equal(headOff.mode,head.mode);
           assert.equal(headOff.seed,head.seed);
@@ -123,7 +132,8 @@ jobs:
           assert.ok(Array.isArray(head.feasibilityDecisions));
           assert.deepEqual(headOff.stateHashes,head.stateHashes);
           console.log('FOOD_TRACE_ON_OFF_PARITY PASS '+JSON.stringify({head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
-          console.log('FOOD_DIAGNOSTIC_PARITY PASS '+JSON.stringify({base:base.sha,head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
+          if(semanticComparison)console.log('FOOD_SEMANTIC_COMPARISON COMPLETE '+JSON.stringify({base:base.sha,head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
+          else console.log('FOOD_DIAGNOSTIC_PARITY PASS '+JSON.stringify({base:base.sha,head:head.sha,case:head.mode,seed:head.seed,comparedTicks:head.stateHashes.length}));
           NODE
       - uses: actions/upload-artifact@v4
         if: always()

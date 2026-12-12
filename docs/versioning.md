@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.93.0 — Independent Unloading Opportunity Protection
+
+Food current-equipment observation defers when the existing unloading provider admits a positive autonomous physical transfer leaf. Initial provider enumeration and Action builder revalidation use the same authority; cargo inspection alone does not trigger the new protection. Existing supply protection, local utilities, solver, reservations, execution and other needs remain unchanged. No 2A or sustained provision acceptance. See [contract](food-current-equipment-observation.md).
+
 ## 11.92.0 — Current Equipment Observation Acquisition
 
 Bounded `observeArea` Action with Food as its first information-purpose consumer. Current-position reverse turn or actual movement to actor-known fixed geometry, no hidden cookware targeting. Explicit Information Leaf; existing Need Chain solver and contents knowledge unchanged. Private failed-opportunity retry, exact Decision Evidence adoption and existing preemption. Action and Decision Evidence generations advance; Perception, Locomotion, Cooking Preparation and Container Knowledge stay unchanged. See [contract](food-current-equipment-observation.md).
@@ -37,7 +41,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.92.0-current-equipment-observation`。
+目前 overall runtime marker：`11.93.0-independent-unloading-protection`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 

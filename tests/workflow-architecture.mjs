@@ -20,6 +20,9 @@ assert.match(nodeGithub,/workflow_dispatch:/,'GitHub-hosted Node fallback must r
 assert.doesNotMatch(nodeGithub,/\bpush:|pull_request:/,'GitHub-hosted Node fallback must not run automatically');
 assert.match(nodeGithub,/uses:\s*\.\/\.github\/workflows\/node-regression\.yml/,'Manual GitHub fallback must reuse the canonical Node regression workflow');
 assert.match(nodeGithub,/runner:\s*ubuntu-latest/,'Manual GitHub fallback must explicitly select ubuntu-latest');
+assert.match(nodeGithub,/food_semantic_comparison:\s*\n\s*description:[^\n]+\n\s*type: boolean\n\s*required: false\n\s*default: false/,'Semantic comparison must be opt-in');
+assert.ok(nodeGithub.includes('if(!semanticComparison)assert.deepEqual(head.stateHashes,base.stateHashes)'),'Default baseline equality remains mandatory');
+assert.ok(nodeGithub.includes('assert.deepEqual(headOff.stateHashes,head.stateHashes)'),'Head trace parity remains mandatory even for changed semantics');
 
 const browserPullRequest=browser.match(/pull_request:\s*([\s\S]*?)workflow_dispatch:/)?.[1]||'';
 // Draft PRs already run CI. Becoming ready must not repeat an unchanged head.
