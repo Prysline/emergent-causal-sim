@@ -28,6 +28,41 @@ const st=E.getState(),sourceId='externalIngredientSupplyA',out=process.env.FOOD_
 fs.mkdirSync(out,{recursive:true});
 const report={mode,seed,requestedTicks:ticks,sha:process.env.GITHUB_SHA??null,release:SimRelease.VERSION,authoring:A.VERSION,initialValidation:V.validateState(st),initialFood:[],initialSourceUnits:st.offMapIngredientSources[sourceId].availableUnits,events:[],decisions:[],samples:[],eventGaps:[],counts:{},actions:{},intakeGrams:{},hunger94Ticks:{},abortReasons:{},chains:[],failure:null};
 const traceEnabled=process.env.FOOD_CANDIDATE_TRACE==='1',hashEnabled=process.env.FOOD_CYCLE_HASHES==='1';
+const reservationTraceEnabled=traceEnabled||process.env.FOOD_RESERVATION_TRACE==='1';
+if(reservationTraceEnabled){
+  // Existing synchronous event observer runs before abortAction releases reservations.
+  // Read only; never feed this evidence to agents or add canonical history.
+  report.reservationConflicts=[];
+  report.reservationChanges=[];
+  report.supplyReturnReservations=[];
+  E.registerEventCreatedListener('diagnostic.foodReservationConflict',({state,event})=>{
+    const d=event.data||{};
+    if(d.action==='physicalIngredientSupplyReturn'){
+      const actor=state.agents[d.actor];
+      report.supplyReturnReservations.push({tick:state.tick,eventId:event.id,actor:d.actor,carrier:d.carrier,
+        reservations:{...state.reservations},action:actor?.action?JSON.parse(JSON.stringify(actor.action)):null,
+        intentId:actor?.activeIntent?.id??null,decisionId:actor?.decisionEvidence?.id??null});
+    }
+    if(d.action!=='abort'||d.actionKind!=='transferContainedObjects'||d.reason!=='容器已有其他持有者或預約')return;
+    const actor=state.agents[d.actor],p=actor?.action;
+    if(!p)return;
+    const target=SP.objectContainerTarget(state,p.destinationId);
+    const keys=['object:'+p.sourceId,(target?.kind==='object'?'object:':'furniture:')+p.destinationId];
+    report.reservationConflicts.push({tick:state.tick,eventId:event.id,actor:actor.id,action:JSON.parse(JSON.stringify(p)),intentId:actor.activeIntent?.id??null,decisionId:actor.decisionEvidence?.id??null,
+      keys:keys.map(key=>{const ownerId=state.reservations[key]??null,owner=state.agents[ownerId];return {key,ownerId,ownerAction:owner?.action?JSON.parse(JSON.stringify(owner.action)):null,ownerIntentId:owner?.activeIntent?.id??null,ownerDecisionId:owner?.decisionEvidence?.id??null};}),
+      destinationHolder:target?.kind==='object'?SP.holderOf(state,p.destinationId)?.id??null:null});
+  },10000);
+}
+let previousReservations={...st.reservations};
+function observeReservations(){
+  if(!reservationTraceEnabled)return;
+  const current={...st.reservations};
+  for(const key of new Set([...Object.keys(previousReservations),...Object.keys(current)])){
+    const before=previousReservations[key]??null,after=current[key]??null;
+    if(before!==after)report.reservationChanges.push({tick:st.tick,key,before,after});
+  }
+  previousReservations=current;
+}
 const seen=new Set(),eventMap=new Map(),decisionSeen=new Set();
 const candidateTraces=[],foodCandidateDecisions=[],stateHashes=[],feasibilityDecisions=[];
 if(traceEnabled){
@@ -155,6 +190,7 @@ function flush(){
  const s=summary();
  if(traceEnabled)report.feasibilitySummary=summarizeFeasibility();
  fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));console.log('R4C1 '+JSON.stringify(s));
+ if(reservationTraceEnabled&&(report.finalValidation||report.failure))console.log('FOOD_RESERVATION_CONFLICTS '+JSON.stringify({mode,seed,conflicts:report.reservationConflicts}));
  if(traceEnabled&&(report.finalValidation||report.failure))console.log('FOOD_FEASIBILITY_TRACE '+JSON.stringify({mode,seed,tick:st.tick,...report.feasibilitySummary}));
  if(traceEnabled){
   const counts={},absenceReasons={},sleepCounts={},witnesses={},inheritedCandidates={},inheritedAdoptions={};
@@ -171,7 +207,7 @@ function flush(){
 }
 try{
  observe();observeStateHash();snapshot();flush();
- for(let n=0;n<ticks;n++){E.tick();observe();observeCandidateDecisions();observeStateHash();if(st.tick%40===0||n===ticks-1){snapshot();flush();}}
+ for(let n=0;n<ticks;n++){E.tick();observe();observeReservations();observeCandidateDecisions();observeStateHash();if(st.tick%40===0||n===ticks-1){snapshot();flush();}}
  report.finalValidation=V.validateState(st);
 }catch(e){report.failure={tick:st.tick,message:String(e),stack:e.stack};process.exitCode=1;}
 finally{if(traceEnabled){E.setFoodCandidateDiagnosticSink(null);E.setCandidateFeasibilityDiagnosticSink(null);}flush();}

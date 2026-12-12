@@ -558,6 +558,10 @@
     // Missing cookware vision is not a blocker for an independently actionable
     // supply step. Protect a currently known reachable carrier opportunity also
     // while a legal storage inspection is pending; turning can lose that evidence.
+    // The same independent opportunity protection applies to actual unloading.
+    // Use all admitted leaves, not just the local winner (which may be inspection).
+    const unloading=prior?prior.filter(x=>x.decisionProviderId==='food.physicalUnloading'):(physicalUnloadingOption(st,a,{enumerate:true})||[]);
+    if(unloading.some(x=>x.id==='transferContainedObjects'&&x.autonomous===true&&x.score>0))return [];
     const supply=prior?prior.filter(x=>x.decisionProviderId==='food.physicalReplenishment'):[physicalReplenishmentOption(st,a)];
     const positive=supply.filter(x=>x?.score>0);
     if(positive.some(x=>x.id==='externalSupply'&&x.mode==='physicalIngredient'&&x.autonomous===true))return [];
