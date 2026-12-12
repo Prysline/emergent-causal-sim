@@ -131,7 +131,14 @@
   function isWorldObservableEvent(e){return episodicPolicyForEvent(E.getState?.(),e).episodic;}
   function canObserveEvent(st,a,e){
     if(!a||!e||!episodicPolicyForEvent(st,e).episodic)return false;const d=e.data||{};
-    if(a.id===d.actor)return true;if(d.action==='physicalIngredientAcquired')return false;if(a.offMap||E.isSleeping?.(a))return false;if(a.id===d.target)return true;
+    if(a.id===d.actor)return true;if(d.action==='physicalIngredientAcquired')return false;if(a.offMap||E.isSleeping?.(a))return false;
+    if(a.id===d.target){
+      // A failed instantaneous stimulus remains unobserved even if a different
+      // later cause wakes this target before deferred core-event observation.
+      if(d.action==='sleepDisturbance'||(d.socialBid===true&&d.conflictContext==='sleepSlotConflict'&&d.perceivedByTarget===false))return false;
+      if(['attentionStimulus','petAnimal','seekHuman'].includes(d.action)&&Object.values(st.causes||{}).some(outcome=>outcome.data?.action==='sleepDisturbance'&&outcome.data?.target===a.id&&(outcome.causeIds||[]).includes(e.id)))return false;
+      return true;
+    }
     const p=eventPosition(st,e);if(!p||!a.position)return false;const ar=SP.roomAt?.(st,a.position),er=SP.roomAt?.(st,p);if(ar&&er&&ar!==er)return false;
     return (SP.manhattan?.(a.position,p)??Infinity)<=EPISODIC_OBSERVATION_RANGE;
   }
