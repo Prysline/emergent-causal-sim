@@ -21,9 +21,29 @@ assert.equal(E.SLEEP_DISTURBANCE_VERSION,'sleep-disturbance-v1');
  const before=JSON.stringify(st);E.evaluateSleepDisturbance(st,a);E.sleepBodyEligibility(st,a);assert.equal(JSON.stringify(st),before,'evaluation must be read-only including RNG');
  a.needs.thirst=0;a.needs.sleepNeed=75;const original=SP.sleepTargets;let calls=0;SP.sleepTargets=(...args)=>{calls++;return original(...args);};try{assert.equal(E.buildAction(a,{id:'sleep'}),null);assert.equal(E.baseUtilityForAction(a,'sleep'),0);assert.equal(calls,0,'body rejection must precede spatial query');}finally{SP.sleepTargets=original;}
  st.minute=180;a.needs.sleepNeed=100;assert.ok(E.buildAction(a,{id:'sleep'}),'Hunger100 does not categorically forbid sleep');
+ const slot=near(st,a);settle(st,a,slot);E.tick();assert.equal(a.action?.phase,'sleeping');E.tick();assert.equal(a.action?.phase,'sleeping','extreme pressure can maintain sleep despite Hunger100');
 }
 {
- const {st,a}=reset();const slot=near(st,a);const p=settle(st,a,slot),old=JSON.stringify(a.decisionEvidence);
+ const {st,a}=reset();st.minute=540;a.needs.sleepNeed=90;a.needs.hunger=80;
+ const expected=42+90*.55-.2*37.5;equal(E.baseUtilityForAction(a,'sleep'),expected);
+ const d=E.evaluateSleepDisturbance(st,a);assert.equal(d.entryAllowed,true);
+ a.needs.sleepNeed=75;a.needs.hunger=90;const boundary=E.evaluateSleepDisturbance(st,a);assert.equal(boundary.maintenanceAllowed,true);assert.equal(boundary.entryAllowed,false);
+ a.needs.hunger=0;a.needs.sleepNeed=80;
+ const cat=st.agents.orange;cat.traits.circadianPattern='diurnal';cat.traits.circadianPhaseOffsetMinutes=0;Object.assign(cat.needs,{hunger:0,thirst:0,sleepNeed:80});
+ assert.equal(E.sleepProfile(a).noiseWakeThreshold,30);assert.equal(E.sleepProfile(cat).noiseWakeThreshold,26);
+ const position=a.position,background=SP.noiseAt(st,position);E.addNoise(position,30-background,3,'test');
+ equal(E.evaluateSleepDisturbance(st,a,{position}).noiseDisturbance,90);assert.ok(E.evaluateSleepDisturbance(st,cat,{position}).noiseDisturbance>90);
+ a.traits.circadianPattern='nocturnal';st.minute=180;equal(E.evaluateSleepDisturbance(st,a).resistance,74.5);a.traits.circadianPattern='diurnal';equal(E.evaluateSleepDisturbance(st,a).resistance,85.5);
+}
+{
+ const {st,a}=reset();a.needs.hunger=100;a.needs.sleepNeed=75;st.minute=540;
+ a.activeIntent={id:'intent:zhen:test:open-sleep',kind:'sleep',createdTick:st.tick,lifecycle:'open',source:{type:'test',tick:st.tick}};
+ assert.equal(E.planOpenIntent(st,a),false);assert.equal(a.action,null);assert.equal(a.activeIntent,null);assert.equal(events(st,'sleepEntryDeferred').length,1);
+ a.needs.sleepNeed=100;st.minute=180;a.activeIntent={id:'intent:zhen:test:open-sleep-2',kind:'sleep',createdTick:st.tick,lifecycle:'open',source:{type:'test',tick:st.tick}};
+ assert.equal(E.planOpenIntent(st,a),true);assert.equal(a.decisionEvidence.source.type,'hardReplan');const evidence=a.decisionEvidence.contributors.find(x=>x.kind==='sleepDisturbance');assert.equal(evidence.evidence.hungerDisturbance,96);
+}
+{
+ const {st,a}=reset();const slot=near(st,a);const p=settle(st,a,slot),old=JSON.stringify(a.decisionEvidence);p.phase='move';
  a.needs.hunger=100;a.needs.sleepNeed=75;E.tick();
  const defer=events(st,'sleepEntryDeferred')[0];assert.ok(defer);assert.equal(defer.data.owner,a.id);assert.equal(defer.data.visibility,'private');assert.equal(defer.data.disturbanceEvidence.primaryReason,'hunger');
  assert.equal(a.action,null);assert.equal(a.activeIntent,null);assert.equal(st.reservations['slot:'+slot.id],undefined);assert.equal(events(st,'sleep').some(e=>e.data.phase==='start'),false);assert.equal(events(st,'sleepWake').length,0);assert.equal(U.activeClaims(st,'sleep').length,0);assert.equal(E.usageHabit(st,a,'sleep',{kind:'slot',id:slot.id}),null);
@@ -42,7 +62,7 @@ assert.equal(E.SLEEP_DISTURBANCE_VERSION,'sleep-disturbance-v1');
 }
 {
  const {st,a}=reset();a.position={...SP.bestInteractionPositionResult(st,a,{kind:'object',id:'bookA'},'read').position};a.action=E.buildAction(a,{id:'read',targetObject:'bookA'});assert.equal(a.action?.phase,'reading');a.action.feedbackUnits=1;E.ensureIntentForAction(st,a);E.tick();const id=a.activityEpisode.id;
- st.minute=900;Object.assign(a.needs,{sleepNeed:96,hunger:95,thirst:0});assert.equal(E.buildAction(a,{id:'sleep'}),null);E.tick();assert.equal(a.action?.kind,'read');assert.equal(a.activityEpisode.id,id);assert.equal(a.activityEpisode.lifecycle,'ongoing');assert.equal(events(st,'activitySuspended').length,0);assert.ok(!events(st,'intentPreempt').some(e=>e.data.emergencyNeed==='sleep'));
+ st.minute=900;Object.assign(a.needs,{sleepNeed:96,hunger:95,thirst:0});assert.equal(E.buildAction(a,{id:'sleep'}),null);E.tick();assert.equal(a.action?.kind,'read');assert.equal(a.activityEpisode.id,id);assert.equal(a.activityEpisode.lifecycle,'ongoing');assert.equal(events(st,'activitySuspended').length,0);assert.ok(!events(st,'intentPreempt').some(e=>e.data.emergencyNeed==='sleepNeed'));
 }
 {
  const {st,a}=reset();near(st,a);const slot=SP.getSlot(st,'bed:left'),cat=st.agents.orange;cat.offMap=false;cat.position={...slot.position};cat.posture={kind:'lying',slotId:slot.id,furnitureId:slot.furnitureId};cat.needs.sleepNeed=80;cat.action={kind:'sleep',phase:'sleeping',sleepTicks:0,started:st.tick,wait:0};E.ensureIntentForAction(st,cat);
