@@ -77,14 +77,38 @@ assert.equal(E.SLEEP_DISTURBANCE_VERSION,'sleep-disturbance-v1');
  assert.ok(SC.hasPreferredSleepConflict(st,a));E.addNoise(slot.position,200,3,'test');assert.equal(SC.hasPreferredSleepConflict(st,a),false,'confirmed unsuitable target must not initiate conflict');
 }
 {
- let witness=false;
+ // Exercise real social Action and real sleeping Action in one production tick.
+ // Geometry comes from the current authored world, never a historic XY coordinate.
+ let witness=false;const attempts=[];
  for(let seed=20260911;seed<20260923&&!witness;seed++){
-  const {st,a}=reset(seed),cat=st.agents.orange;cat.offMap=false;const slot=SP.getSlot(st,'sofa:left');cat.position={...slot.position};cat.posture={kind:'lying',slotId:slot.id,furnitureId:slot.furnitureId};Object.assign(cat.needs,{sleepNeed:80,hunger:100,thirst:0});cat.action={kind:'sleep',phase:'sleeping',sleepTicks:0,sleepTarget:{kind:'slot',id:slot.id,position:{...slot.position}},started:st.tick,wait:0};E.ensureIntentForAction(st,cat);
-  a.position={x:9,y:3};a.action={kind:'petAnimal',phase:'interact',targetAgent:cat.id,started:st.tick,wait:0};E.ensureIntentForAction(st,a);E.tick();
-  const miss=events(st,'sleepDisturbance').find(e=>e.data.target===cat.id),wake=events(st,'sleepWake').find(e=>e.data.actor===cat.id);
-  if(!miss||!wake||wake.data.wakeKind!=='persistent')continue;
-  const contact=events(st,'petAnimal').find(e=>miss.causeIds.includes(e.id));assert.ok(contact);assert.equal(wake.data.disturbanceReason,'hunger');assert.ok(!wake.causeIds.includes(contact.id));assert.ok(!cat.episodicMemories.some(m=>m.sourceEventId===contact.id||m.sourceEventId===miss.id));witness=true;
+  const {st,a}=reset(seed),cat=st.agents.orange,slot=SP.getSlot(st,'bed:left');
+  cat.offMap=false;assert.ok(slot?.canSleep&&SP.slotAllows(slot,cat)&&SP.slotPoseFits(slot,cat,'lying'),'fixture sleeper must fit the real slot');
+  cat.position={...slot.position};cat.posture={kind:'lying',slotId:slot.id,furnitureId:slot.furnitureId};
+  cat.traits.circadianPattern='diurnal';cat.traits.circadianPhaseOffsetMinutes=0;
+  Object.assign(cat.needs,{sleepNeed:80,hunger:100,thirst:0});
+  cat.action={kind:'sleep',phase:'sleeping',sleepTicks:0,sleepTarget:{kind:'slot',id:slot.id,position:{...slot.position}},started:st.tick,wait:0};E.ensureIntentForAction(st,cat);
+  const target={kind:'agent',id:cat.id},approach=SP.bestInteractionPositionResult(st,a,target,'social');
+  assert.ok(approach?.position,'fixture requires reachable canonical pet contact geometry');
+  a.position={...approach.position};a.posture={kind:'standing',slotId:null,furnitureId:null};
+  assert.ok(SP.isAtInteraction(st,a,target,'social'),'fixture must satisfy actual social contact before ticking');
+  assert.ok(E.canPetAnimal(a,cat));assert.equal(E.interactionWakeChance(cat,18),0,'fixture touch must be insufficient at initial sleep pressure');
+  const d=E.evaluateSleepDisturbance(st,cat,{phase:'maintenance',position:cat.position});
+  assert.equal(d.primaryReason,'hunger');assert.equal(d.maintenanceAllowed,false,'independent persistent stimulus must be sufficient');
+  a.action={kind:'petAnimal',phase:'interact',targetAgent:cat.id,started:st.tick,wait:0};E.ensureIntentForAction(st,a);
+  const priorRelationship=JSON.stringify(cat.relationships?.[a.id]??null);
+  E.tick();
+  const contact=events(st,'petAnimal').find(e=>e.tick===st.tick&&e.data.actor===a.id&&e.data.target===cat.id);
+  const miss=events(st,'sleepDisturbance').find(e=>e.tick===st.tick&&e.data.target===cat.id&&e.causeIds.includes(contact?.id));
+  const wake=events(st,'sleepWake').find(e=>e.tick===st.tick&&e.data.actor===cat.id);
+  attempts.push({seed,contact:contact?.id??null,miss:miss?.id??null,wake:wake?.data.wakeKind??null,reason:wake?.data.disturbanceReason??null,actorPhase:a.action?.phase??null,catPhase:cat.action?.phase??null});
+  // Core shuffles agents. A wake-first trial is not the required counterexample.
+  if(!contact||!miss||!wake||wake.data.wakeKind!=='persistent')continue;
+  assert.ok(st.events.indexOf(contact)>st.events.indexOf(miss)&&st.events.indexOf(miss)>st.events.indexOf(wake),'contact -> failed stimulus -> independent wake must be actual event order');
+  assert.equal(wake.data.disturbanceReason,'hunger');assert.ok(!wake.causeIds.includes(contact.id));assert.equal(E.isSleeping(cat),false);
+  assert.ok(!cat.episodicMemories.some(m=>m.sourceEventId===contact.id||m.sourceEventId===miss.id));
+  assert.equal(JSON.stringify(cat.relationships?.[a.id]??null),priorRelationship,'unobserved failed touch must not create responder relationship evidence');
+  witness=true;
  }
- assert.ok(witness,'bounded deterministic fixture must exercise failed contact then independent persistent wake in one tick');
+ assert.ok(witness,'bounded deterministic fixture must exercise failed contact then independent persistent wake in one tick: '+JSON.stringify(attempts));
 }
 console.log('unified-sleep-disturbance: ok');
