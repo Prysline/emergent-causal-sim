@@ -43,7 +43,10 @@ assert.equal(E.SLEEP_DISTURBANCE_VERSION,'sleep-disturbance-v1');
  assert.equal(E.planOpenIntent(st,a),true);assert.equal(a.decisionEvidence.source.type,'hardReplan');const evidence=a.decisionEvidence.contributors.find(x=>x.kind==='sleepDisturbance');assert.equal(evidence.evidence.hungerDisturbance,96);
 }
 {
- const {st,a}=reset();const slot=near(st,a);const p=settle(st,a,slot),old=JSON.stringify(a.decisionEvidence);p.phase='move';
+ const {st,a}=reset();const slot=near(st,a);
+ // A claimable but unassigned slot is necessary to prove that unsuccessful use cannot acquire a claim.
+ st.usageAssignments=[];assert.equal(U.agentClaimDecision(st,a,'sleep',{kind:'slot',id:slot.id}).acquire,true);
+ const p=settle(st,a,slot),old=JSON.stringify(a.decisionEvidence);p.phase='move';
  a.needs.hunger=100;a.needs.sleepNeed=75;E.tick();
  const defer=events(st,'sleepEntryDeferred')[0];assert.ok(defer);assert.equal(defer.data.owner,a.id);assert.equal(defer.data.visibility,'private');assert.equal(defer.data.disturbanceEvidence.primaryReason,'hunger');
  assert.equal(a.action,null);assert.equal(a.activeIntent,null);assert.equal(st.reservations['slot:'+slot.id],undefined);assert.equal(events(st,'sleep').some(e=>e.data.phase==='start'),false);assert.equal(events(st,'sleepWake').length,0);assert.equal(U.activeClaims(st,'sleep').length,0);assert.equal(E.usageHabit(st,a,'sleep',{kind:'slot',id:slot.id}),null);
@@ -57,7 +60,12 @@ assert.equal(E.SLEEP_DISTURBANCE_VERSION,'sleep-disturbance-v1');
  E.tick();E.tick();assert.equal(E.assessSleepOpportunity(st,a,slot).entryAllowed,true,'expired TTL must not leave persistent sleep ban');
 }
 {
- const {st,a}=reset();const slot=near(st,a);settle(st,a,slot);E.tick();assert.equal(a.action?.phase,'sleeping');assert.ok(events(st,'sleep').some(e=>e.data.phase==='start'));assert.ok(U.activeClaims(st,'sleep').length>0);
+ const {st,a}=reset();const slot=near(st,a);
+ assert.equal(U.agentClaimDecision(st,a,'sleep',{kind:'slot',id:slot.id}).reason,'authoritativeAssignment');
+ st.usageAssignments=[];assert.equal(U.agentClaimDecision(st,a,'sleep',{kind:'slot',id:slot.id}).acquire,true);
+ settle(st,a,slot);E.tick();assert.equal(a.action?.phase,'sleeping');
+ const start=events(st,'sleep').find(e=>e.data.phase==='start');assert.ok(start);
+ const claims=U.activeClaims(st,'sleep');assert.equal(claims.length,1);assert.equal(claims[0].claimant.id,a.id);assert.equal(claims[0].target.id,slot.id);assert.equal(claims[0].sourceEventId,start.id);
  E.addNoise(slot.position,200,3,'test');E.tick();const wake=events(st,'sleepWake')[0];assert.ok(wake);assert.equal(wake.data.wakeKind,'persistent');assert.equal(wake.data.disturbanceReason,'noise');assert.equal(wake.data.sleepTicks,1);assert.deepEqual(wake.causeIds,[],'persistent noise must not attribute an interaction actor');assert.equal(a.posture.kind,'lying');
 }
 {
