@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 
-const DEBUG_VERSION='11.57.0-debug-inspector-sleep-animal-resolution';
+const DEBUG_VERSION='11.94.0-debug-sleep-disturbance';
 const outDir='artifacts/browser-debug-inspector-contextual-diagnostics-qa';
 fs.mkdirSync(outDir,{recursive:true});
 const browser=await chromium.launch({headless:true});
@@ -71,6 +71,7 @@ try{
   let desktop=await snapshot();
   assert.equal(desktop.version,desktop.releaseVersion);
   assert.equal(desktop.debugVersion,DEBUG_VERSION);
+  assert.match(desktop.debugText,/睡眠干擾/,'Debug must expose the shared local sleep disturbance evaluator');
   assert.deepEqual(desktop.views.map(x=>x.id),['overview','decision','execution','world','perception','social','all']);
   assert.equal(desktop.views.find(x=>x.active)?.id,'all');
   assert.ok(desktop.overviewBeforeNav>0,'shared Overview sections must remain above the category navigation');

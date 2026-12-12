@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {loadProductionBefore} from './helpers/production-loader.mjs';
+globalThis.window=globalThis;
+loadProductionBefore('src/ui/core.js');
+const E=SimEngine,SP=SimSpatial,U=SimUsage,V=SimValidator,SC=SimSleepConflict,W=SimWorld,A=SimWorldAuthoring;
+const doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);
+doc.usageAssignments=[{id:'zhen-sleep-left',principal:{kind:'agent',id:'zhen'},activity:'sleep',target:{kind:'slot',id:'bed:left'}}];
+doc.claimEligibility=[{id:'left-claimable',activity:'sleep',target:{kind:'slot',id:'bed:left'}}];
+E.configureResetStateSource('unified-sleep-fixture',seed=>W.createInitialStateFromAuthoring(doc,seed));
+const reset=(seed=20260911)=>{E.reset(seed);const st=E.getState(),a=st.agents.zhen;for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;st.minute=180;st.noiseEvents=[];Object.assign(a.needs,{hunger:0,thirst:0,sleepNeed:80,fatigue:40,social:0,stimulation:0,relaxation:0});a.traits.circadianPattern='diurnal';a.traits.circadianPhaseOffsetMinutes=0;return {st,a};};
+const events=(st,action)=>st.events.filter(e=>e.data?.action===action);
+const near=(st,a,id='bed:left')=>{const slot=SP.getSlot(st,id),node=SP.slotApproachNodes(st,slot,a,'walk')[0];assert.ok(node);a.position={...node};a.posture={kind:'standing',slotId:null,furnitureId:null};return slot;};
+const bind=(st,a)=>{a.action=E.buildAction(a,{id:'sleep'});assert.ok(a.action,'fixture must pass canonical builder');E.ensureIntentForAction(st,a);E.adoptDecisionEvidence(st,a,a.action,{source:{type:'test',tick:st.tick,intentKind:'sleep'},contributors:E.decisionContributorsForAction(a,'sleep'),utility:E.baseUtilityForAction(a,'sleep')});return a.action;};
+const settle=(st,a,slot)=>{const p=bind(st,a);p.phase='settle';p.sleepTarget={kind:'slot',id:slot.id,position:{...a.position},slotPosition:{...slot.position}};st.reservations['slot:'+slot.id]=a.id;return p;};
+const equal=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+assert.equal(E.SLEEP_DISTURBANCE_VERSION,'sleep-disturbance-v1');
+{
+ const {st,a}=reset();st.minute=540;
+ for(const [value,expected] of [[0,0],[70,0],[82,45],[94,90],[100,96]]){a.needs.hunger=value;const d=E.evaluateSleepDisturbance(st,a);equal(d.hungerDisturbance,expected);equal(d.utilityPenalty,.2*expected);}
+ a.needs.thirst=100;const d=E.evaluateSleepDisturbance(st,a);assert.equal(d.primaryReason,'thirst');assert.equal(d.disturbance,96);assert.equal(d.noiseKnown,false);assert.equal(d.noise,null);assert.equal(d.noiseDisturbance,null);
+ const before=JSON.stringify(st);E.evaluateSleepDisturbance(st,a);E.sleepBodyEligibility(st,a);assert.equal(JSON.stringify(st),before,'evaluation must be read-only including RNG');
+ a.needs.thirst=0;a.needs.sleepNeed=75;const original=SP.sleepTargets;let calls=0;SP.sleepTargets=(...args)=>{calls++;return original(...args);};try{assert.equal(E.buildAction(a,{id:'sleep'}),null);assert.equal(E.baseUtilityForAction(a,'sleep'),0);assert.equal(calls,0,'body rejection must precede spatial query');}finally{SP.sleepTargets=original;}
+ st.minute=180;a.needs.sleepNeed=100;assert.ok(E.buildAction(a,{id:'sleep'}),'Hunger100 does not categorically forbid sleep');
+}
+{
+ const {st,a}=reset();const slot=near(st,a);const p=settle(st,a,slot),old=JSON.stringify(a.decisionEvidence);
+ a.needs.hunger=100;a.needs.sleepNeed=75;E.tick();
+ const defer=events(st,'sleepEntryDeferred')[0];assert.ok(defer);assert.equal(defer.data.owner,a.id);assert.equal(defer.data.visibility,'private');assert.equal(defer.data.disturbanceEvidence.primaryReason,'hunger');
+ assert.equal(a.action,null);assert.equal(a.activeIntent,null);assert.equal(st.reservations['slot:'+slot.id],undefined);assert.equal(events(st,'sleep').some(e=>e.data.phase==='start'),false);assert.equal(events(st,'sleepWake').length,0);assert.equal(U.activeClaims(st,'sleep').length,0);assert.equal(E.usageHabit(st,a,'sleep',{kind:'slot',id:slot.id}),null);
+ assert.ok(!a.episodicMemories.some(m=>m.sourceEventId===defer.id));assert.equal(JSON.stringify(a.decisionEvidence),old,'later evaluation must not overwrite adopted evidence');
+}
+{
+ const {st,a}=reset();const slot=near(st,a);settle(st,a,slot);E.addNoise(slot.position,200,3,'test');const before=a.needs.sleepNeed;
+ E.tick();assert.ok(events(st,'sleepEntryDeferred').some(e=>e.data.disturbanceEvidence.primaryReason==='noise'));assert.ok(a.needs.sleepNeed>=before,'no sleep recovery before actual settle');
+ assert.equal(E.assessSleepOpportunity(st,a,slot).entryAllowed,false);assert.equal(E.sleepOpportunityTargets(st,a).some(t=>t.id===slot.id),false);
+ const remote=SP.allSlots(st).find(s=>s.canSleep&&!E.assessSleepOpportunity(st,a,s).noiseKnown);assert.ok(remote,'fixture must include a remote opportunity');assert.equal(E.assessSleepOpportunity(st,a,remote).entryAllowed,true);
+ E.tick();E.tick();assert.equal(E.assessSleepOpportunity(st,a,slot).entryAllowed,true,'expired TTL must not leave persistent sleep ban');
+}
+{
+ const {st,a}=reset();const slot=near(st,a);settle(st,a,slot);E.tick();assert.equal(a.action?.phase,'sleeping');assert.ok(events(st,'sleep').some(e=>e.data.phase==='start'));assert.ok(U.activeClaims(st,'sleep').length>0);
+ E.addNoise(slot.position,200,3,'test');E.tick();const wake=events(st,'sleepWake')[0];assert.ok(wake);assert.equal(wake.data.wakeKind,'persistent');assert.equal(wake.data.disturbanceReason,'noise');assert.equal(wake.data.sleepTicks,1);assert.deepEqual(wake.causeIds,[],'persistent noise must not attribute an interaction actor');assert.equal(a.posture.kind,'lying');
+}
+{
+ const {st,a}=reset();a.position={...SP.bestInteractionPositionResult(st,a,{kind:'object',id:'bookA'},'read').position};a.action=E.buildAction(a,{id:'read',targetObject:'bookA'});assert.equal(a.action?.phase,'reading');a.action.feedbackUnits=1;E.ensureIntentForAction(st,a);E.tick();const id=a.activityEpisode.id;
+ st.minute=900;Object.assign(a.needs,{sleepNeed:96,hunger:95,thirst:0});assert.equal(E.buildAction(a,{id:'sleep'}),null);E.tick();assert.equal(a.action?.kind,'read');assert.equal(a.activityEpisode.id,id);assert.equal(a.activityEpisode.lifecycle,'ongoing');assert.equal(events(st,'activitySuspended').length,0);assert.ok(!events(st,'intentPreempt').some(e=>e.data.emergencyNeed==='sleep'));
+}
+{
+ const {st,a}=reset();near(st,a);const slot=SP.getSlot(st,'bed:left'),cat=st.agents.orange;cat.offMap=false;cat.position={...slot.position};cat.posture={kind:'lying',slotId:slot.id,furnitureId:slot.furnitureId};cat.needs.sleepNeed=80;cat.action={kind:'sleep',phase:'sleeping',sleepTicks:0,started:st.tick,wait:0};E.ensureIntentForAction(st,cat);
+ assert.ok(SC.hasPreferredSleepConflict(st,a));E.addNoise(slot.position,200,3,'test');assert.equal(SC.hasPreferredSleepConflict(st,a),false,'confirmed unsuitable target must not initiate conflict');
+}
+{
+ let witness=false;
+ for(let seed=20260911;seed<20260923&&!witness;seed++){
+  const {st,a}=reset(seed),cat=st.agents.orange;cat.offMap=false;const slot=SP.getSlot(st,'sofa:left');cat.position={...slot.position};cat.posture={kind:'lying',slotId:slot.id,furnitureId:slot.furnitureId};Object.assign(cat.needs,{sleepNeed:80,hunger:100,thirst:0});cat.action={kind:'sleep',phase:'sleeping',sleepTicks:0,sleepTarget:{kind:'slot',id:slot.id,position:{...slot.position}},started:st.tick,wait:0};E.ensureIntentForAction(st,cat);
+  a.position={x:9,y:3};a.action={kind:'petAnimal',phase:'interact',targetAgent:cat.id,started:st.tick,wait:0};E.ensureIntentForAction(st,a);E.tick();
+  const miss=events(st,'sleepDisturbance').find(e=>e.data.target===cat.id),wake=events(st,'sleepWake').find(e=>e.data.actor===cat.id);
+  if(!miss||!wake||wake.data.wakeKind!=='persistent')continue;
+  const contact=events(st,'petAnimal').find(e=>miss.causeIds.includes(e.id));assert.ok(contact);assert.equal(wake.data.disturbanceReason,'hunger');assert.ok(!wake.causeIds.includes(contact.id));assert.ok(!cat.episodicMemories.some(m=>m.sourceEventId===contact.id||m.sourceEventId===miss.id));witness=true;
+ }
+ assert.ok(witness,'bounded deterministic fixture must exercise failed contact then independent persistent wake in one tick');
+}
+console.log('unified-sleep-disturbance: ok');
