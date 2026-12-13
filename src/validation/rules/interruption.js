@@ -28,6 +28,10 @@
       if(e?.data?.action==='actionReplanned'){
         if(!e.data.intentId||!e.data.intentKind||!e.data.nextActionKind)add('replanned_event_fields_missing',`actionReplanned ${e.id} 缺少 Intent / Action 欄位。`,{eventId:e.id});
       }
+      if(e?.data?.action==='sleepEntryDeferred'){
+        const d=e.data,evidence=d.disturbanceEvidence;
+        if(!st.agents?.[d.actor]||d.owner!==d.actor||d.visibility!=='private'||!d.reason||!Number.isFinite(evidence?.resistance)||!Number.isFinite(evidence?.disturbance))add('sleep_entry_deferred_invalid',`sleepEntryDeferred ${e.id} 缺少私人資格結果或有效干擾證據。`,{eventId:e.id});
+      }
       if(e?.data?.action==='intentPreempt'){
         if(!st.agents?.[e.data.actor])add('preempt_event_actor_missing',`intentPreempt ${e.id} 的 actor 無效。`,{eventId:e.id,actor:e.data.actor});
         if(!['thirst','hunger','sleepNeed'].includes(e.data.emergencyNeed))add('preempt_event_need_invalid',`intentPreempt ${e.id} 的 emergencyNeed 無效。`,{eventId:e.id,need:e.data.emergencyNeed});

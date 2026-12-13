@@ -139,3 +139,7 @@ Merge Gate 至少必須證明：
 - permanent target invalidation 與 temporary unreachability 分離
 - initial-state / runtime-hook manifests 明確包含新 owner
 - current version / docs / Browser presentation marker consistency
+
+## Unified Sleep Disturbance v1
+
+Emergency Sleep must pass the same admission as ordinary Sleep before existing action cleanup or suspension. The activity-continuity precheck and emergency preemption share the Sleep builder; rejection is non-destructive. Existing preemption ordering, reading episode ownership and recovery contracts remain unchanged.

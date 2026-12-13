@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.94.0 — Unified Sleep Disturbance v1
+
+Sleep admission, opportunity selection, execution, conflict and emergency/hard replan share a deterministic persistent disturbance evaluation; instantaneous contact/attention retains the existing RNG and attribution. Hunger/thirst use the actor's private needs; local noise is assessed only at a legal approach/occupied slot. Unknown remote noise is not zero evidence. Deferred entry is a private system outcome, not successful sleep, wake, or abort. Existing sleep recovery, carry placement/recovery, and runtime hook order remain unchanged. See [Unified Sleep Disturbance v1](unified-sleep-disturbance.md).
+
 ## 11.93.0 — Independent Unloading Opportunity Protection
 
 Food current-equipment observation defers when the existing unloading provider admits a positive autonomous physical transfer leaf. Initial provider enumeration and Action builder revalidation use the same authority; cargo inspection alone does not trigger the new protection. Existing supply protection, local utilities, solver, reservations, execution and other needs remain unchanged. No 2A or sustained provision acceptance. See [contract](food-current-equipment-observation.md).
@@ -41,7 +45,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.93.0-independent-unloading-protection`。
+目前 overall runtime marker：`11.94.0-unified-sleep-disturbance`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
@@ -112,18 +116,20 @@ Current relevant markers：
 - Daily Life Learned Habit：`daily-life-learned-habit-v1`
 - Standing Responsibility：`standing-responsibility-v1`
 - Mental Regulation：`mental-regulation-v4`
-- Action：`11.92.0-observation-acquisition`
+- Action：`11.94.0-sleep-admission`
 - Human Social Response：`11.67.0-human-social-meal-compatibility`
 - Animal Social Response：`11.66.0-animal-social-trait-response`
-- Interruption：`11.12.4-activity-continuity`
+- Interruption：`11.94.0-sleep-interruption`
 - Object Handling：`object-handling-v4-storage-volume`
 - Object Storage Volume：`object-storage-volume-v1`
 - Resources：`11.68.0-movable-object-cargo`
 - Physical `11.56.0-physical-object-handling`
 - Agent Carry：`11.46.0-sleep-carry-integration`
 - Social Bid：`11.47.0-social-bid-carry-cooperation`
-- Deliberation / Decision Evidence：`11.92.0-observation-evidence`
-- Sleep Slot Conflict：`11.57.0-sleep-animal-resolution`
+- Deliberation / Decision Evidence：`11.94.0-sleep-disturbance-evidence`
+- Sleep Slot Conflict：`11.94.0-sleep-conflict-disturbance`
+- Sleep Disturbance：`sleep-disturbance-v1`
+- Debug Inspector Diagnostics：`11.94.0-debug-sleep-disturbance`
 - Locomotion：`11.50.1-prone-transition-burden`
 - Spatial Traversal / Route：`11.38.0-carried-handling-risk`
 - Spatial Passage：`11.39.1-surface-boundary-transition`
@@ -131,7 +137,8 @@ Current relevant markers：
 - Spatial Identity：`11.22.0-spatial-z-identity`
 - Spatial Observability：`11.58.0-spatial-containment-observability`
 - Dynamic Congestion：`11.31.0-crowding-8-direction`
-- Memory / Usage Preference：`11.42.0-usage-preference-sleep`
+- Memory：`11.94.0-sleep-observation-boundary`
+- Usage Preference：`11.42.0-usage-preference-sleep`
 - Horizontal Geometry：`11.29.0-horizontal-geometry-foundation`
 - Embodiment Capabilities 為 `embodiment-capabilities-v5`
 - Character Traits：`character-traits-v1`

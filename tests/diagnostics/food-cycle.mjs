@@ -102,6 +102,7 @@ if(mode==='cat-witness'){
  const cat=st.agents.orange,target={kind:'object',id:'readyMealF0'};
  report.catWitness={contact:SP.isAtInteraction(st,cat,target,'eatFrom'),reachable:Number.isFinite(SP.bestInteractionPositionResult(st,cat,target,'eatFrom')?.traversalCost),canSatisfyHunger:E.canSatisfyHunger(cat)};
 }
+report.sleepLifecycle={starts:{},wakes:{},deferred:{},shortWakes:{},recovery:{},recoverySteps:[],unresolved:[]};
 let lastEventNumber=0;
 const inc=(o,k,n=1)=>{o[k]=(o[k]||0)+n;};
 function observe(){
@@ -112,6 +113,10 @@ function observe(){
     if(Number.isSafeInteger(serial))lastEventNumber=Math.max(lastEventNumber,serial);
     report.events.push(e);eventMap.set(e.id,e);
     inc(report.counts,(d.action||'none')+':'+(d.phase||''));
+    const sleep=report.sleepLifecycle;
+    if(d.action==='sleep'&&d.phase==='start')inc(sleep.starts,d.actor);
+    if(d.action==='sleepEntryDeferred')inc(sleep.deferred,d.actor+':'+d.reason);
+    if(d.action==='sleepWake'){inc(sleep.wakes,d.actor+':'+(d.disturbanceReason||d.wakeKind||d.wakeReason||'unknown'));if(d.sleepTicks<=2)inc(sleep.shortWakes,d.actor);}
     if(d.action==='abort')inc(report.abortReasons,(d.actionKind||'?')+':'+(d.reason||'?'));
     if(d.action==='eat'&&d.phase==='intake'&&d.foodKind==='meal')inc(report.intakeGrams,d.actor,d.intakeGrams);
   }
@@ -120,6 +125,21 @@ function observe(){
     if(st.tick>0){inc(report.actions,a.id+':'+(p?.kind||'idle')+':'+(p?.phase||''));if(a.needs.hunger>94)inc(report.hunger94Ticks,a.id);}
     if(ev?.id&&!decisionSeen.has(ev.id)){decisionSeen.add(ev.id);report.decisions.push({tick:st.tick,actor:a.id,evidence:clone(ev),thought:st.thoughts?.[a.id]?clone(st.thoughts[a.id]):null});}
   }
+}
+// Actual recovery step evidence, baseline-compatible and not an idle/sleep-phase proxy.
+function beforeSleepTick(){return Object.values(st.agents).filter(a=>a.action?.kind==='sleep'&&a.action.phase==='sleeping').map(a=>({actor:a.id,started:a.action.started,ticks:a.action.sleepTicks||0,sleepNeed:a.needs.sleepNeed,fatigue:a.needs.fatigue}));}
+function observeSleepRecovery(before){
+ for(const b of before){
+  const a=st.agents[b.actor],p=a.action;
+  const wake=st.events.find(e=>e.tick===st.tick&&e.data?.action==='sleepWake'&&e.data.actor===b.actor);
+  const same=p?.kind==='sleep'&&p.phase==='sleeping'&&p.started===b.started;
+  const end=same?{sleepTicks:p.sleepTicks,sleepNeed:a.needs.sleepNeed,fatigue:a.needs.fatigue}:wake?.data;
+  if(end?.sleepTicks===b.ticks+1){
+   const row={tick:st.tick,actor:b.actor,started:b.started,step:end.sleepTicks,minutes:2,sleepNeedRecovered:b.sleepNeed-end.sleepNeed,fatigueRecovered:b.fatigue-end.fatigue,wakeEventId:wake?.id??null};
+   report.sleepLifecycle.recoverySteps.push(row);
+   const totals=report.sleepLifecycle.recovery[b.actor]??={steps:0,minutes:0,sleepNeed:0,fatigue:0};totals.steps++;totals.minutes+=2;totals.sleepNeed+=row.sleepNeedRecovered;totals.fatigue+=row.fatigueRecovered;
+  }else if(!same&&!wake)report.sleepLifecycle.unresolved.push({tick:st.tick,actor:b.actor,started:b.started,priorSleepTicks:b.ticks,afterAction:p?.kind??null});
+ }
 }
 function snapshot(){
  report.samples.push({tick:st.tick,sourceUnits:st.offMapIngredientSources[sourceId].availableUnits,food:food(),
@@ -207,7 +227,7 @@ function flush(){
 }
 try{
  observe();observeStateHash();snapshot();flush();
- for(let n=0;n<ticks;n++){E.tick();observe();observeReservations();observeCandidateDecisions();observeStateHash();if(st.tick%40===0||n===ticks-1){snapshot();flush();}}
+ for(let n=0;n<ticks;n++){const before=beforeSleepTick();E.tick();observeSleepRecovery(before);observe();observeReservations();observeCandidateDecisions();observeStateHash();if(st.tick%40===0||n===ticks-1){snapshot();flush();}}
  report.finalValidation=V.validateState(st);
 }catch(e){report.failure={tick:st.tick,message:String(e),stack:e.stack};process.exitCode=1;}
 finally{if(traceEnabled){E.setFoodCandidateDiagnosticSink(null);E.setCandidateFeasibilityDiagnosticSink(null);}flush();}

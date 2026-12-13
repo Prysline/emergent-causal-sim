@@ -126,3 +126,7 @@ Validator 必須鎖定：
 - Embodiment Capabilities：維持 `embodiment-capabilities-v5`
 
 本 slice 不應為形式一致而提升：World Authoring、Furniture Catalog、Spatial Passage、Route、Locomotion、Contact、Crowding、Sleep conflict / Deliberation 等未改 contract 的 generation。
+
+## Unified Sleep Disturbance v1
+
+A sleep-conflict requester is rechecked before pickup establishes a carry relation. If its own sleep opportunity is no longer eligible, the pending sleep-related action is deferred without pickup. An established carry relation still completes safe placement/recovery through its existing owner; requester sleep eligibility cannot cancel or rewrite that relation.

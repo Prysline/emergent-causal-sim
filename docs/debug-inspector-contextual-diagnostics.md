@@ -4,7 +4,9 @@
 
 Debug Inspector remains a Presentation-only projection: it consumes canonical simulation state / Decision Evidence / current-derived queries and never becomes a truth owner. The current Sleep conflict release extends the existing preferred-Slot diagnostic so Animal self-displacement and its causal ranking evidence remain inspectable without creating parallel UI state.
 
-The overall runtime / `SimUI.PRESENTATION_VERSION` now follows `11.57.1-slot-approach-arrival`. `UI_OBSERVABILITY_CONTROLS_VERSION` remains `11.48.0-debug-replay-p1`; Debug Replay is an independent presentation module. The Inspector-only module marker remains `SimUI.DEBUG_INSPECTOR_DIAGNOSTICS_VERSION = 11.57.0-debug-inspector-sleep-animal-resolution`; the Slot approach arrival correction changes shared Engine movement semantics but does not change Inspector-owned projection semantics.
+The overall runtime / `SimUI.PRESENTATION_VERSION` follows the canonical `SimRelease.VERSION`; it is not an independent Inspector generation. `UI_OBSERVABILITY_CONTROLS_VERSION` remains `11.48.0-debug-replay-p1`; Debug Replay is an independent presentation module. The current Inspector-only module marker is `SimUI.DEBUG_INSPECTOR_DIAGNOSTICS_VERSION = 11.94.0-debug-sleep-disturbance` (see Unified Sleep Disturbance v1 below).
+
+Historical version boundary: at `11.57.1-slot-approach-arrival`, the Inspector-only module marker remained `11.57.0-debug-inspector-sleep-animal-resolution`; the Slot approach arrival correction changed shared Engine movement semantics without changing Inspector-owned projection semantics.
 
 ## Debug views
 
@@ -66,3 +68,7 @@ No new persisted Debug truth is introduced.
 ## Regression boundary
 
 Node coverage locks the presentation-only ownership, source ordering, labels, authority reuse, version boundaries, category-nav placement, second-layer sticky contract, collapsed structured values, Animal move-away candidate visibility, and mobile single-column diagnostic layout. Browser coverage uses a controlled conflict fixture rather than a fixed emergent story, then checks desktop/mobile category switching, `All` completeness, shared-content-before-navigation ordering, sticky-layer offsets, contextual diagnostic visibility, historical/current labeling, `animalMoveAway` visibility, validator cleanliness, internal category scrolling, and document/card overflow.
+
+## Unified Sleep Disturbance v1
+
+The debug sleep disturbance panel projects the shared evaluator at the actor's current position and the actor-owned latest `sleepEntryDeferred` evidence; it does not infer remote target noise, recompute formulas, or replace historical Decision Evidence. Inspector generation: `11.94.0-debug-sleep-disturbance`.

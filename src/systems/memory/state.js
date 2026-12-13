@@ -2,7 +2,7 @@
   const W=window.SimWorld;if(!W)return;
   if(!W.registerInitialStateInitializer)throw new Error('systems/memory/state.js requires world.js initial-state pipeline.');
 
-  const MEMORY_VERSION='11.42.0-usage-preference-sleep';
+  const MEMORY_VERSION='11.94.0-sleep-observation-boundary';
   W.registerInitialStateInitializer('memory.schema',(st,{authoring}={})=>{
     for(const a of Object.values(st.agents||{})){
       a.usageHabits={};

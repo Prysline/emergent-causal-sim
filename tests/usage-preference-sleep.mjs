@@ -8,7 +8,7 @@ const E=globalThis.SimEngine,W=globalThis.SimWorld,A=globalThis.SimWorldAuthorin
 
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION,'Usage Preference consumes the current canonical World Authoring schema without owning its generation literal');
 assert.equal(E.USAGE_PREFERENCE_VERSION,'11.42.0-usage-preference-sleep');
-assert.equal(E.MEMORY_SCHEMA_VERSION,'11.42.0-usage-preference-sleep');
+assert.equal(E.MEMORY_SCHEMA_VERSION,globalThis.SimWorld.MEMORY_SCHEMA_VERSION);
 assert.equal(E.DELIBERATION_SCHEMA_VERSION,globalThis.SimWorld.DELIBERATION_SCHEMA_VERSION);
 
 const authored=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);
@@ -71,6 +71,7 @@ const fresh=h2.effectiveStrength;st.tick+=E.USAGE_HABIT_HALF_LIFE.sleep;
 assert.ok(E.effectiveUsageHabitStrength(st,a,'sleep',{kind:'slot',id:'bed:left'})<fresh,'Usage Habit must decay lazily over time');
 
 st=E.getState();a=st.agents.zhen;
+Object.assign(a.needs,{sleepNeed:90,hunger:12,thirst:12});a.offMap=false;
 a.activeIntent={id:'intent:zhen:proof:sleep',kind:'sleep',createdTick:st.tick,lifecycle:'actionBound',source:{type:'test',tick:st.tick}};
 a.action=E.buildAction(a,{id:'sleep'});a.action.intentId=a.activeIntent.id;
 E.adoptDecisionEvidence(st,a,a.action,{source:{type:'test',tick:st.tick,intentKind:'sleep'},contributors:[]});

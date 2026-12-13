@@ -13,7 +13,7 @@ E.reset(20260911);
 let st=E.getState();
 assert.equal(st.version,globalThis.SimRelease.VERSION);
 assert.equal(E.VERSION,globalThis.SimRelease.VERSION);
-assert.equal(E.ACTION_SCHEMA_VERSION,'11.92.0-observation-acquisition');
+assert.equal(E.ACTION_SCHEMA_VERSION,'11.94.0-sleep-admission');
 noIssues('reset');
 
 // Engine-created actions persist canonical kind only. No compatibility alias is installed.

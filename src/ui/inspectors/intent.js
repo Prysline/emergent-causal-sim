@@ -1,7 +1,7 @@
 (() => {
   const E=window.SimEngine,SP=window.SimSpatial,U=window.SimUsage,SC=window.SimSleepConflict,AC=window.SimAgentCarry,UI=window.SimUI;
   if(!E?.intentLabel||!SP||!U||!SC||!AC||typeof document==='undefined')return;
-  const DEBUG_VERSION='11.57.0-debug-inspector-sleep-animal-resolution';
+  const DEBUG_VERSION='11.94.0-debug-sleep-disturbance';
   const VIEW_DEFS=Object.freeze([
     ['overview','Overview'],['decision','Decision / Intent'],['execution','Execution / Physical'],['world','World / Spatial'],['perception','Perception / Memory'],['social','Social / Affect'],['all','All']
   ]);
@@ -154,6 +154,13 @@
     const decisionSource=decision?.source?.type||'無',decisionContributors=decision?JSON.stringify(decision.contributors||[]):'無',targetDecisionText=targetDecision?JSON.stringify(targetDecision):'無';
     const section=document.createElement('div');section.className='inspect-section';section.dataset.v1121Intent='';section.dataset.currentDerived=String(debugMode);
     section.innerHTML=`<h3>意圖與執行</h3><div class="kv"><div class="k">Active Intent</div><div>${intent?esc(E.intentLabel(intent)):'無'}</div><div class="k">Intent ID</div><div>${esc(intent?.id||'無')}</div><div class="k">來源</div><div>${intent?esc(source):'無'}</div><div class="k">Action kind</div><div>${esc(action?.kind||'無')}</div><div class="k">Phase</div><div>${esc(action?.phase||'無')}</div><div class="k">Action → Intent</div><div>${esc(action?.intentId||'無')}</div><div class="k">Action → Decision</div><div>${esc(action?.decisionId||'無')}</div><div class="k">Final Decision Source</div><div>${esc(decisionSource)}</div><div class="k">Final Decision Contributors</div><div>${esc(decisionContributors)}</div><div class="k">Target Selection Evidence（私人）</div><div>${esc(targetDecisionText)}</div>${soft?`<div class="k">Soft reconsideration</div><div>${esc(softState)}</div><div class="k">目前效用</div><div>${num(soft.currentUtility)}</div><div class="k">承諾成本</div><div>${num(soft.commitmentCost)}</div><div class="k">最佳挑戰</div><div>${esc(challenger)}</div><div class="k">切換門檻</div><div>${num(soft.switchThreshold)}</div>`:''}</div><p class="hint">Active Intent 是 Agent-private 的短期目標；Action kind 是目前具體執行方案。v11.12.3 已支援 bounded replan / emergency preemption；v11.36.0 另以 Agent-private adopted Decision Evidence 保存目前 Action 真正採納時的 structured contributors；current-derived utility / target diagnostics 仍保持 derived，不形成第二份 decision truth。</p>`;
+    if(debugMode&&E.evaluateSleepDisturbance){
+      const current=E.evaluateSleepDisturbance(st,a,{phase:'inspection',position:a.offMap?null:a.position});
+      const deferred=(st.events||[]).find(event=>event.data?.action==='sleepEntryDeferred'&&event.data?.owner===a.id);
+      const block=document.createElement('div');block.dataset.debugSleepDisturbance='';
+      block.innerHTML='<h4>睡眠干擾・即時局部診斷</h4><p class="hint">目前位置的噪音並非遠端床鋪的已知資格；歷史採納資料見 Decision Evidence。</p>'+rawDetails(current,'Current sleep disturbance')+(deferred?rawDetails(deferred.data,'Last private sleep entry deferral'):'');
+      section.append(block);
+    }
     const first=host.querySelector('.inspect-section');if(first)first.after(section);else host.append(section);
     if(debugMode)scheduleDiagnostics({host,selected,state:st});
   }

@@ -15,7 +15,7 @@
     W.DATA_ZH.sourceIntentId='來源 Intent';
   }
 
-  const INTERRUPTION_VERSION='11.12.4-activity-continuity';
+  const INTERRUPTION_VERSION='11.94.0-sleep-interruption';
   W.registerInitialStateInitializer('interruption.schema',(st)=>{
     
     return st;
@@ -31,7 +31,7 @@
     W.DATA_ZH.replanCount='Replan 次數';
   }
 
-  const DELIBERATION_VERSION='11.92.0-observation-evidence';
+  const DELIBERATION_VERSION='11.94.0-sleep-disturbance-evidence';
   W.registerInitialStateInitializer('deliberation.schema',(st)=>{
     for(const a of Object.values(st.agents||{})){a.decisionEvidence=null;a.targetSelectionEvidence=[];a.conflictResolutionEvidence=[];}
     return st;

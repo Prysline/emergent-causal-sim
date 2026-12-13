@@ -4,6 +4,7 @@
   if(!T?.value||I?.VERSION!=='food-ingredient-v1'||S?.VERSION!=='object-storage-volume-v1')throw new Error('Engine requires Character Traits, Ingredient and canonical Object Storage Volume contracts.');
   const {VERSION,RESOURCE_TYPES,SPECIES_PROFILES,ZH,DATA_ZH,createInitialState}=W;
   const DEFAULT_SEED=20260911,MAX_INTERACTION_WAIT=6,CARRY_RECOVERY_RETRY_TICKS=2;
+  const SLEEP_DISTURBANCE_VERSION='sleep-disturbance-v1';
   const CIRCADIAN_PATTERN_ZH={diurnal:'日行性',nocturnal:'夜行性',crepuscular:'晨昏性'};
   const SOCIAL_STIMULUS={petAnimal:{intensity:18,kind:'touch'},seekHuman:{intensity:34,kind:'touch+sound'}};
   let state=null,eventSeq=0,coreTickDepth=0;
@@ -639,7 +640,57 @@
   function activeSupplyActor(){return Object.values(state.agents).find(a=>a.action?.kind==='externalSupply'&&a.action.mode===undefined)||null;}
   function worldExitFor(a){return (SP.allExits?.(state)||[]).filter(exit=>SP.exitStructurallyAvailable?.(state,exit)).map(exit=>({exit,d:routeBurden(a,exit.access)})).filter(x=>Number.isFinite(x.d)).sort((x,y)=>x.d-y.d||x.exit.id.localeCompare(y.exit.id))[0]?.exit||null;}
   function externalSupplyDestination(){return containersByRole('externalSupplyDestination')[0]||null;}
-  function sleepChoice(a){const p=sleepProfile(a),bias=circadianSleepBias(a),propensity=sleepPropensity(a);if(a.needs.sleepNeed<p.minimumSleepNeed||propensity<p.sleepOpportunityThreshold)return null;const legal=SP.sleepTargets(state,a),conflict=window.SimSleepConflict?.hasPreferredSleepConflict?.(state,a),approach=window.SimSleepConflict?.hasPreferredSleepApproachOpportunity?.(state,a);if(!legal.length&&!conflict&&!approach)return null;return {id:'sleep',score:42+a.needs.sleepNeed*.55+Math.max(-8,bias*.55)+Math.max(0,a.needs.fatigue-65)*.15,why:[`睡眠需求 ${Math.round(a.needs.sleepNeed)}`,`${circadianPatternName(p.circadianPattern)}節律與目前時段共同影響睡眠傾向`]};}
+  // Query-local Sleep authority. Unknown local noise is not an observed zero.
+  function bodyNeedDisturbance(n){return n<=70?0:n<=94?(n-70)*90/24:90+(n-94);}
+  function evaluateSleepDisturbance(st,a,{phase='candidate',position=null,intensity=null}={}){
+    if(phase==='interaction')return {phase,kind:'instantaneous',intensity,wakeChance:interactionWakeChance(a,intensity??0),evaluatedTick:st.tick};
+    const n=a.needs,bias=circadianSleepBias(a,st.minute),resistance=Math.max(0,n.sleepNeed+.25*bias);
+    const hunger=bodyNeedDisturbance(n.hunger),thirst=bodyNeedDisturbance(n.thirst),bodyDisturbance=Math.max(hunger,thirst);
+    const noise=position?SP.noiseAt(st,position):null,q=noise==null?null:noise/sleepProfile(a).noiseWakeThreshold;
+    const noiseDisturbance=q==null?null:q<=.5?0:q<=1?(q-.5)*180:Math.min(100,90+(q-1)*10);
+    const disturbance=Math.max(bodyDisturbance,noiseDisturbance??0),primaryReason=disturbance===0?null:thirst===disturbance?'thirst':hunger===disturbance?'hunger':'noise';
+    return {phase,kind:'persistent',evaluatedTick:st.tick,resistance,circadianBias:bias,sleepNeed:n.sleepNeed,hunger:n.hunger,thirst:n.thirst,hungerDisturbance:hunger,thirstDisturbance:thirst,noise,noiseDisturbance,noiseKnown:position!=null,position:position?{...position}:null,bodyDisturbance,disturbance,primaryReason,entryAllowed:disturbance===0||resistance>=disturbance+4,maintenanceAllowed:resistance>=disturbance,utilityPenalty:.2*bodyDisturbance};
+  }
+  function sleepBodyEligibility(st,a){
+    const p=sleepProfile(a),evidence=evaluateSleepDisturbance(st,a);
+    const reason=a.needs.sleepNeed<p.minimumSleepNeed?'minimumSleepNeed':sleepPropensity(a,st.minute)<p.sleepOpportunityThreshold?'sleepPropensity':!evidence.entryAllowed?'persistentDisturbance':null;
+    return {eligible:reason===null,reason,evidence};
+  }
+  function assessSleepOpportunity(st,a,slot,{phase='opportunity'}={}){
+    const here=SP.nodeForAgent?.(st,a)||a.position,same=(x,y)=>!!x&&!!y&&(SP.nodeSame?.(st,x,y)??SP.same(x,y));
+    const local=!!slot&&(same(here,slot.position)||(SP.slotApproachNodes?.(st,slot,a,'walk')||[]).some(node=>same(here,node)));
+    return evaluateSleepDisturbance(st,a,{phase,position:local?slot.position:null});
+  }
+  function sleepOpportunityTargets(st,a,targets=SP.sleepTargets(st,a)){
+    return targets.filter(t=>assessSleepOpportunity(st,a,SP.getSlot(st,t.id)).entryAllowed);
+  }
+  function blockedSleepOpportunity(st,a,targets,excludeTarget=null){
+    for(const t of targets){if(t.id===excludeTarget)continue;const evidence=assessSleepOpportunity(st,a,SP.getSlot(st,t.id));if(!evidence.entryAllowed)return {slotId:t.id,evidence};}
+    const SC=window.SimSleepConflict;
+    for(const item of SC?.selfSleepAssociations?.(st,a)||[]){if(item.slot.id===excludeTarget||SP.sleepTargetExclusion?.(st,a,item.slot.id)?.reason!=='occupied')continue;const evidence=assessSleepOpportunity(st,a,item.slot);if(!evidence.entryAllowed)return {slotId:item.slot.id,evidence};}
+    return null;
+  }
+  function assessSleepAdmission(st,a){
+    const body=sleepBodyEligibility(st,a);if(!body.eligible)return body;
+    const targets=SP.sleepTargets(st,a),legal=sleepOpportunityTargets(st,a,targets),SC=window.SimSleepConflict;
+    const conflict=SC?.hasPreferredSleepConflict?.(st,a),approach=SC?.hasPreferredSleepApproachOpportunity?.(st,a);
+    if(legal.length||conflict||approach)return body;
+    const blocked=blockedSleepOpportunity(st,a,targets);
+    return {eligible:false,reason:blocked?'persistentDisturbance':'noSleepOpportunity',evidence:blocked?.evidence||body.evidence,slotId:blocked?.slotId||null};
+  }
+  function sleepChoice(a){
+    const admission=assessSleepAdmission(state,a);if(!admission.eligible)return null;
+    const p=sleepProfile(a),bias=admission.evidence.circadianBias,n=a.needs;
+    const score=Math.max(0,42+n.sleepNeed*.55+Math.max(-8,bias*.55)+Math.max(0,n.fatigue-65)*.15-admission.evidence.utilityPenalty);
+    return {id:'sleep',score,why:[`睡眠需求 ${Math.round(n.sleepNeed)}`,`${circadianPatternName(p.circadianPattern)}節律與目前時段共同影響睡眠傾向`]};
+  }
+  function deferSleepEntry(a,p,evidence,reason='persistentDisturbance',{slotId=null,bidId=null}={}){
+    const intent=a.activeIntent,decisionId=p?.decisionId||(a.decisionEvidence?.intentId===intent?.id?a.decisionEvidence?.id:null)||null;
+    const eventId=addEvent(a.name+'目前的睡眠安排不成立，尚未入睡。','system',bidId?[bidId]:[],{actor:a.id,owner:a.id,visibility:'private',action:'sleepEntryDeferred',phase:p?.phase||'admission',intentId:p?.intentId||intent?.id||null,decisionId,reason,slot:slotId,disturbanceEvidence:evidence,position:positionRef(a.position)});
+    if(p&&a.action===p)finishAction(a,{dropHeld:false});
+    else if(!a.action&&intent?.kind==='sleep')a.activeIntent=null;
+    return eventId;
+  }
   function firstReachableFoodSource(a,{readyOnly=false}={}){for(const c of edibleFoodContainers(a)){if(readyOnly&&!SP.hasRole(c,'readyFood'))continue;const reachable=Number.isFinite(targetTraversalCost(a,{kind:'object',id:c.id},'eatFrom'));if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{sourceId:c.id,reason:reachable?'legacyFood.reachable':'legacyFood.routeUnavailable'});if(reachable)return c;}if(activeCandidateTrace)noteCandidateFeasibility('directEatEvidence',{reason:'legacyFood.noReachableSource',readyOnly});return null;}
   function firstReachableDirectDrinkContainer(r,a){for(const c of Object.values(state.objects)){if(!c.canDrinkFrom||amountAt(c.id,r)<=0)continue;const h=holderOf(c.id);if(h&&h.id!==a.id)continue;if(Number.isFinite(targetTraversalCost(a,{kind:'object',id:c.id},'drinkFrom')))return c;}return null;}
   function canSatisfyHunger(a){
@@ -696,7 +747,7 @@
       case'drinkWater':add('need','thirst',n.thirst||0);break;
       case'drinkAlcohol':add('need','thirst',n.thirst||0);add('trait','alcoholLike',T.value(a,'alcoholLike'),{role:'modifier'});add('status','intoxication',a?.status?.intoxication||0,{role:'modifier'});break;
       case'rest':add('need','fatigue',n.fatigue||0);break;
-      case'sleep':add('need','sleepNeed',n.sleepNeed||0);add('circadian','sleepBias',circadianSleepBias(a),{role:'modifier'});if((n.fatigue||0)>65)add('need','fatigue',n.fatigue||0,{role:'modifier'});break;
+      case'sleep':{const evidence=evaluateSleepDisturbance(state,a);add('need','sleepNeed',n.sleepNeed||0);add('circadian','sleepBias',evidence.circadianBias,{role:'modifier'});if((n.fatigue||0)>65)add('need','fatigue',n.fatigue||0,{role:'modifier'});add('sleepDisturbance','persistentBody',-evidence.utilityPenalty,{role:'modifier',evidence});break;}
       case'talk':add('need','social',n.social||0);break;
       case'petAnimal':add('need','social',n.social||0);add('trait','animalAffinity',T.value(a,'animalAffinity'),{role:'modifier'});break;
       case'seekHuman':add('need','social',n.social||0);break;
@@ -808,7 +859,7 @@
       case'eat':action=canSatisfyHunger(a)?{...base,phase:'prepare',mealStartHunger:a.needs.hunger}:null;break;
       case'drinkWater':case'drinkAlcohol':{const resource=choice.id==='drinkWater'?'water':'alcohol';if(!canDrinkResource(a,resource)){action=null;break;}if(a.kind==='cat'){const src=choice.targetObject?state.objects[choice.targetObject]:directDrinkContainers(resource,a),valid=!!src&&src.canDrinkFrom&&amountAt(src.id,resource)>.05&&(!holderOf(src.id)||holderOf(src.id)?.id===a.id)&&Number.isFinite(targetTraversalCost(a,{kind:'object',id:src.id},'drinkFrom'));action=valid?{...base,phase:'move',targetObject:src.id,resource}:null;}else action={...base,phase:'chooseVessel',resource};break;}
       case'rest':action={...base,phase:'chooseSurface',restTicks:0};break;
-      case'sleep':action={...base,phase:'chooseSurface',sleepTicks:0};break;
+      case'sleep':action=assessSleepAdmission(state,a).eligible?{...base,phase:'chooseSurface',sleepTicks:0}:null;break;
       case'talk':{const other=choice.targetAgent?state.agents[choice.targetAgent]:nearestAgent(a,'human',{allowSleeping:false});action=other&&!other.offMap?{...base,phase:'move',targetAgent:other.id}:null;break;}
       case'petAnimal':{const animal=choice.targetAgent?state.agents[choice.targetAgent]:nearestPettableAnimal(a);action=canPetAnimal(a,animal)?{...base,phase:'move',targetAgent:animal.id}:null;break;}
       case'seekHuman':{const h=choice.targetAgent?state.agents[choice.targetAgent]:nearestAgent(a,'human');action=h&&!h.offMap&&isAnimalAgent(a)?{...base,phase:'move',targetAgent:h.id}:null;break;}
@@ -1166,9 +1217,69 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
 
   function stepRest(a,p){if(p.phase==='chooseSurface'){const t=SP.restTargets(state,a).filter(x=>x.id!==p.excludeTarget)[0];if(t){p.restTarget={...t};if(t.kind==='slot'&&!reserve(`slot:${t.id}`,a)){p.excludeTarget=t.id;return;}p.phase='move';return;}p.restTarget={kind:'standing',position:{...a.position},quality:.18,posture:'standing'};p.phase='settle';return;}if(p.phase==='move'){const t=p.restTarget;if(t.kind==='slot'){const slot=SP.getSlot(state,t.id);if(!reserve(`slot:${t.id}`,a)){p.excludeTarget=t.id;p.phase='chooseSurface';return;}if(atCurrentSlotApproach(a,slot)){p.phase='settle';return;}}if(!moveToExact(a,t.position,'前往休息位置'))return;p.phase='settle';return;}if(p.phase==='settle'){const t=p.restTarget;if(t.kind==='slot'){const slot=SP.getSlot(state,t.id),valid=!!slot&&slot.canRest&&SP.slotAllows(slot,a)&&SP.slotPoseFits?.(slot,a,t.posture)&&SP.slotAvailable(state,slot.id,a.id)&&atCurrentSlotApproach(a,slot);if(!valid){releaseReservation(`slot:${t.id}`,a);p.excludeTarget=t.id;p.restTarget=null;p.phase='chooseSurface';return;}if(t.posture==='lying')lieDown(a,slot);else sitOn(a,slot);}else if(t.posture==='lying')lieDown(a);else standUp(a);p.phase='resting';p.restTicks=0;p.targetFatigue=a.kind==='cat'?18:20;const postureText=a.posture.kind==='sitting'?`坐在${state.furniture[a.posture.furnitureId]?.name||'座位'}`:a.posture.kind==='lying'?(a.posture.furnitureId?`躺在${state.furniture[a.posture.furnitureId]?.name||'休息處'}`:a.kind==='cat'?'蜷下身體':'躺下'):'停下來';addEvent(`${a.name}${postureText}休息。`,'normal',[],{actor:a.id,action:'rest',posture:a.posture.kind,position:positionRef(a.position)});return;}if(p.phase==='resting'){const info=restRecoveryInfo(a);p.restTicks++;if(info.noise>22&&p.restTicks<=4){const old=p.restTarget?.id;standUp(a);p.excludeTarget=old;p.phase='chooseSurface';addEvent(`${a.name}改找別的休息位置。`,'normal',[],{actor:a.id,action:'restReroute',noise:info.noise});return;}a.needs.fatigue=clamp(a.needs.fatigue-info.recovery);a.wellbeing.comfort=clamp(a.wellbeing.comfort+.12*info.restEfficiency);if(a.needs.fatigue<=p.targetFatigue||p.restTicks>=24)finishAction(a,{dropHeld:false});}}
 
-  function wakeFromSleep(a,p,slot,reason,type='good',info=sleepRecoveryInfo(a),causeIds=[]){const bias=circadianSleepBias(a),propensity=sleepPropensity(a);addEvent(`${a.name}${reason}；醒來時睡眠需求 ${Math.round(a.needs.sleepNeed)}、疲勞 ${Math.round(a.needs.fatigue)}。`,type,causeIds,{actor:a.id,action:'sleepWake',wakeReason:reason,sleepTicks:p.sleepTicks,fatigue:a.needs.fatigue,sleepNeed:a.needs.sleepNeed,sleepEfficiency:info.sleepEfficiency,circadianBias:bias,sleepPropensity:propensity,slot:slot?.id||null,position:positionRef(a.position)});finishAction(a,{dropHeld:false});}
-  function tryWakeFromInteraction(a,{intensity=0,kind='interaction',reason='外界互動',causeIds=[]}={}){if(!isSleeping(a))return {wasSleeping:false,woke:false,chance:0,roll:null,intensity,kind};const chance=interactionWakeChance(a,intensity),roll=rand(0,100),p=a.action,slot=a.posture?.slotId?SP.getSlot(state,a.posture.slotId):null,woke=roll<=chance;if(woke)wakeFromSleep(a,p,slot,`被${reason}驚動而醒來`,'normal',sleepRecoveryInfo(a),causeIds);return {wasSleeping:true,woke,chance,roll,intensity,kind};}
-  function stepSleep(a,p){const conflictRuntime=window.SimSleepConflict;if(conflictRuntime?.stepSleepConflict?.(state,a,p))return;if(p.phase==='approachPreferred'){const slotId=p.preferredApproachSlotId,opportunity=slotId&&conflictRuntime?.preferredSleepApproachOpportunity?.(state,a,slotId);if(!opportunity){delete p.preferredApproachSlotId;delete p.spatialGoal;p.phase='chooseSurface';return;}if(moveToExact(a,opportunity.approach,'前往偏好的睡眠位置')){delete p.preferredApproachSlotId;delete p.spatialGoal;p.phase='chooseSurface';}return;}if(p.phase==='chooseSurface'){const conflict=conflictRuntime?.resolveSleepChoice?.(state,a,p);if(conflict?.handled)return;const objective=SP.sleepTargets(state,a),candidates=usageRuntime()?.rankSleepTargets?.(state,a,objective)||objective.map(t=>({...t,objectiveScore:t.score,preferenceDelta:0,effectiveScore:t.score,preferenceContributors:[]})),t=candidates.filter(x=>x.id!==p.excludeTarget)[0];if(!t){abortAction(a,'找不到可用的睡眠位置');return;}p.sleepTarget={...t};if(!reserve(`slot:${t.id}`,a)){p.excludeTarget=t.id;p.sleepTarget=null;return;}const capture=window.SimEngine?.captureTargetSelectionEvidence;if(capture&&p.decisionId){capture(state,a,p,{activity:'sleep',selectedTarget:{kind:'slot',id:t.id},objectiveScore:t.objectiveScore??t.score,preferenceDelta:t.preferenceDelta||0,effectiveScore:t.effectiveScore??t.score,contributors:t.preferenceContributors||[],priorTargetDecisionId:p.targetSelectionDecisionId||null});}p.phase='move';return;}if(p.phase==='move'){const t=p.sleepTarget,slot=t&&SP.getSlot(state,t.id);if(!slot?.canSleep||!SP.slotAllows(slot,a)||!SP.slotPoseFits?.(slot,a,'lying')){abortAction(a,'原本的睡眠位置已經失效');return;}if(!reserve(`slot:${slot.id}`,a)){p.excludeTarget=slot.id;p.sleepTarget=null;p.phase='chooseSurface';return;}if(atCurrentSlotApproach(a,slot)){p.phase='settle';return;}if(!moveToExact(a,t.position,'前往睡眠位置'))return;p.phase='settle';return;}if(p.phase==='settle'){const t=p.sleepTarget,slot=t&&SP.getSlot(state,t.id);if(!slot?.canSleep||!SP.slotAllows(slot,a)||!SP.slotPoseFits?.(slot,a,'lying')||!SP.slotAvailable(state,slot.id,a.id)||!atCurrentSlotApproach(a,slot)){abortAction(a,'沒有抵達可使用的睡眠位置');return;}if(a.held)releaseHeld(a);lieDown(a,slot);p.phase='sleeping';p.sleepTicks=0;const sleepEventId=addEvent(`${a.name}在${state.furniture[slot.furnitureId]?.name||'睡眠位置'}開始睡覺。`,'normal',[],{actor:a.id,action:'sleep',phase:'start',slot:slot.id,furniture:slot.furnitureId,sleepNeed:a.needs.sleepNeed,circadianPattern:sleepProfile(a).circadianPattern,circadianBias:circadianSleepBias(a),position:positionRef(a.position)});usageRuntime()?.acquireUsageClaimForSuccessfulUse?.(state,a,'sleep',{kind:'slot',id:slot.id},{successfulUse:true,sourceEventId:sleepEventId});return;}if(p.phase==='sleeping'){const slot=a.posture?.slotId?SP.getSlot(state,a.posture.slotId):null;if(a.posture?.kind!=='lying'||!slot?.canSleep||!SP.slotAllows(slot,a)||!SP.slotPoseFits?.(slot,a,'lying')||!atSpatialPosition(a,slot.position)){standUp(a);abortAction(a,'睡眠位置失效而醒來');return;}const info=sleepRecoveryInfo(a),profile=sleepProfile(a);p.sleepTicks++;a.needs.fatigue=clamp(a.needs.fatigue-info.recovery);a.needs.sleepNeed=clamp(a.needs.sleepNeed-info.sleepNeedRecovery);a.wellbeing.comfort=clamp(a.wellbeing.comfort+.18*info.sleepEfficiency);if(p.sleepTicks>=2&&a.needs.thirst>=94){wakeFromSleep(a,p,slot,'因口渴難耐而醒來','normal',info);return;}if(p.sleepTicks>=2&&a.needs.hunger>=94){wakeFromSleep(a,p,slot,'因飢餓難耐而醒來','normal',info);return;}if(p.sleepTicks>=2&&info.noise>=profile.noiseWakeThreshold){wakeFromSleep(a,p,slot,'被強烈噪音吵醒','warn',info);return;}if(p.sleepTicks>=profile.minSleepTicks&&naturalWakeDrive(a)>=0){wakeFromSleep(a,p,slot,'自然醒來','good',info);return;}if(p.sleepTicks>=profile.maxSleepTicks){wakeFromSleep(a,p,slot,'睡眠已持續很久而醒來','good',info);return;}}}
+  function wakeFromSleep(a,p,slot,reason,type='good',info=sleepRecoveryInfo(a),causeIds=[],details={wakeKind:'natural'}){
+    const bias=circadianSleepBias(a),propensity=sleepPropensity(a);
+    const eventId=addEvent(`${a.name}${reason}；醒來時睡眠需求 ${Math.round(a.needs.sleepNeed)}、疲勞 ${Math.round(a.needs.fatigue)}。`,type,causeIds,{actor:a.id,action:'sleepWake',wakeReason:reason,sleepTicks:p.sleepTicks,fatigue:a.needs.fatigue,sleepNeed:a.needs.sleepNeed,sleepEfficiency:info.sleepEfficiency,circadianBias:bias,sleepPropensity:propensity,slot:slot?.id||null,position:positionRef(a.position),...details});
+    finishAction(a,{dropHeld:false});return eventId;
+  }
+  function tryWakeFromInteraction(a,{intensity=0,kind='interaction',reason='外界互動',causeIds=[]}={}){
+    if(!isSleeping(a))return {wasSleeping:false,woke:false,chance:0,roll:null,intensity,kind};
+    const chance=evaluateSleepDisturbance(state,a,{phase:'interaction',intensity}).wakeChance,roll=rand(0,100),p=a.action,slot=a.posture?.slotId?SP.getSlot(state,a.posture.slotId):null,woke=roll<=chance;
+    if(woke)wakeFromSleep(a,p,slot,`被${reason}驚動而醒來`,'normal',sleepRecoveryInfo(a),causeIds,{wakeKind:'interaction',stimulusIntensity:intensity,stimulusKind:kind,wakeChance:chance,wakeRoll:roll});
+    return {wasSleeping:true,woke,chance,roll,intensity,kind};
+  }
+  function stepSleep(a,p){
+    const conflictRuntime=window.SimSleepConflict;
+    if(p.phase!=='sleeping'){
+      const body=sleepBodyEligibility(state,a);
+      if(!body.eligible){deferSleepEntry(a,p,body.evidence,body.reason);return;}
+      const slotId=p.phase==='approachPreferred'?p.preferredApproachSlotId:p.phase==='move'?p.sleepTarget?.id:null;
+      const slot=slotId&&SP.getSlot(state,slotId);
+      if(slot){const evidence=assessSleepOpportunity(state,a,slot);if(!evidence.entryAllowed){deferSleepEntry(a,p,evidence,'persistentDisturbance',{slotId});return;}}
+    }
+    if(conflictRuntime?.stepSleepConflict?.(state,a,p))return;
+    if(p.phase==='approachPreferred'){
+      const slotId=p.preferredApproachSlotId,opportunity=slotId&&conflictRuntime?.preferredSleepApproachOpportunity?.(state,a,slotId);
+      if(!opportunity){delete p.preferredApproachSlotId;delete p.spatialGoal;p.phase='chooseSurface';return;}
+      if(moveToExact(a,opportunity.approach,'前往偏好的睡眠位置')){delete p.preferredApproachSlotId;delete p.spatialGoal;p.phase='chooseSurface';}return;
+    }
+    if(p.phase==='chooseSurface'){
+      const conflict=conflictRuntime?.resolveSleepChoice?.(state,a,p);if(conflict?.handled)return;
+      const raw=SP.sleepTargets(state,a),objective=sleepOpportunityTargets(state,a,raw),candidates=usageRuntime()?.rankSleepTargets?.(state,a,objective)||objective.map(t=>({...t,objectiveScore:t.score,preferenceDelta:0,effectiveScore:t.score,preferenceContributors:[]})),t=candidates.filter(x=>x.id!==p.excludeTarget)[0];
+      if(!t){const blocked=blockedSleepOpportunity(state,a,raw,p.excludeTarget);if(blocked){deferSleepEntry(a,p,blocked.evidence,'persistentDisturbance',{slotId:blocked.slotId});return;}abortAction(a,'找不到可用的睡眠位置');return;}
+      p.sleepTarget={...t};
+      if(!reserve(`slot:${t.id}`,a)){p.excludeTarget=t.id;p.sleepTarget=null;return;}
+      const capture=window.SimEngine?.captureTargetSelectionEvidence;
+      if(capture&&p.decisionId){const evidence=assessSleepOpportunity(state,a,SP.getSlot(state,t.id));capture(state,a,p,{activity:'sleep',selectedTarget:{kind:'slot',id:t.id},objectiveScore:t.objectiveScore??t.score,preferenceDelta:t.preferenceDelta||0,effectiveScore:t.effectiveScore??t.score,contributors:[...(t.preferenceContributors||[]),{kind:'sleepDisturbance',key:'targetEntry',role:'eligibility',value:evidence.disturbance,evidence}],priorTargetDecisionId:p.targetSelectionDecisionId||null});}
+      p.phase='move';return;
+    }
+    if(p.phase==='move'){
+      const t=p.sleepTarget,slot=t&&SP.getSlot(state,t.id);
+      if(!slot?.canSleep||!SP.slotAllows(slot,a)||!SP.slotPoseFits?.(slot,a,'lying')){abortAction(a,'原本的睡眠位置已經失效');return;}
+      if(!reserve(`slot:${slot.id}`,a)){p.excludeTarget=slot.id;p.sleepTarget=null;p.phase='chooseSurface';return;}
+      if(atCurrentSlotApproach(a,slot)){p.phase='settle';return;}
+      if(!moveToExact(a,t.position,'前往睡眠位置'))return;p.phase='settle';return;
+    }
+    if(p.phase==='settle'){
+      const t=p.sleepTarget,slot=t&&SP.getSlot(state,t.id);
+      if(!slot?.canSleep||!SP.slotAllows(slot,a)||!SP.slotPoseFits?.(slot,a,'lying')||!SP.slotAvailable(state,slot.id,a.id)||!atCurrentSlotApproach(a,slot)){abortAction(a,'沒有抵達可使用的睡眠位置');return;}
+      const evidence=evaluateSleepDisturbance(state,a,{phase:'settle',position:slot.position});
+      if(!evidence.entryAllowed){deferSleepEntry(a,p,evidence,'persistentDisturbance',{slotId:slot.id});return;}
+      if(a.held)releaseHeld(a);lieDown(a,slot);p.phase='sleeping';p.sleepTicks=0;
+      const sleepEventId=addEvent(`${a.name}在${state.furniture[slot.furnitureId]?.name||'睡眠位置'}開始睡覺。`,'normal',[],{actor:a.id,action:'sleep',phase:'start',slot:slot.id,furniture:slot.furnitureId,sleepNeed:a.needs.sleepNeed,circadianPattern:sleepProfile(a).circadianPattern,circadianBias:circadianSleepBias(a),disturbanceEvidence:evidence,position:positionRef(a.position)});
+      usageRuntime()?.acquireUsageClaimForSuccessfulUse?.(state,a,'sleep',{kind:'slot',id:slot.id},{successfulUse:true,sourceEventId:sleepEventId});return;
+    }
+    if(p.phase==='sleeping'){
+      const slot=a.posture?.slotId?SP.getSlot(state,a.posture.slotId):null;
+      if(a.posture?.kind!=='lying'||!slot?.canSleep||!SP.slotAllows(slot,a)||!SP.slotPoseFits?.(slot,a,'lying')||!atSpatialPosition(a,slot.position)){standUp(a);abortAction(a,'睡眠位置失效而醒來');return;}
+      const info=sleepRecoveryInfo(a),profile=sleepProfile(a);p.sleepTicks++;
+      a.needs.fatigue=clamp(a.needs.fatigue-info.recovery);a.needs.sleepNeed=clamp(a.needs.sleepNeed-info.sleepNeedRecovery);a.wellbeing.comfort=clamp(a.wellbeing.comfort+.18*info.sleepEfficiency);
+      const evidence=evaluateSleepDisturbance(state,a,{phase:'maintenance',position:a.position});
+      if(!evidence.maintenanceAllowed){const reason={thirst:'因口渴難耐而醒來',hunger:'因飢餓難耐而醒來',noise:'被強烈噪音吵醒'}[evidence.primaryReason];wakeFromSleep(a,p,slot,reason,evidence.primaryReason==='noise'?'warn':'normal',info,[],{wakeKind:'persistent',disturbanceReason:evidence.primaryReason,disturbanceEvidence:evidence});return;}
+      if(p.sleepTicks>=profile.minSleepTicks&&naturalWakeDrive(a)>=0){wakeFromSleep(a,p,slot,'自然醒來','good',info);return;}
+      if(p.sleepTicks>=profile.maxSleepTicks){wakeFromSleep(a,p,slot,'睡眠已持續很久而醒來','good',info,[],{wakeKind:'duration'});return;}
+    }
+  }
   function stepSocial(a,p){const target=state.agents[p.targetAgent];if(!target||target.offMap){interruptUnavailableTarget(a,{kind:'agent',id:p.targetAgent},targetAvailability({kind:'agent',id:p.targetAgent}));return;}if(p.kind==='talk'&&isSleeping(target)){abortAction(a,`發現${target.name}已經睡著，沒有繼續找對方聊天`);return;}if(p.kind==='petAnimal'&&!canPetAnimal(a,target)){abortAction(a,`發現${target.name}目前不適合被撫摸`);return;}if(p.phase==='move'){if(!moveToInteraction(a,{kind:'agent',id:target.id},p.kind==='petAnimal'?'去找動物':p.kind==='seekHuman'?'去找人撒嬌':'去找人聊天','social'))return;p.phase='interact';return;}if(p.phase==='interact'){if(!SP.isAtInteraction(state,a,{kind:'agent',id:target.id},'social')){p.phase='move';return;}if(p.kind==='talk'){a.needs.social=clamp(a.needs.social-rand(12,20));target.needs.social=clamp(target.needs.social-rand(8,15));addNoise(a.position,8,2,'talk');addEvent(`${a.name}和${target.name}聊了一會兒。`,'good',[],{actor:a.id,action:'talk',target:target.id,position:positionRef(a.position)});}else if(p.kind==='petAnimal'){const wasSleeping=isSleeping(target);a.needs.social=clamp(a.needs.social-rand(5,10));if(!wasSleeping){target.needs.social=clamp(target.needs.social-rand(6,12));target.wellbeing.comfort=clamp(target.wellbeing.comfort+rand(2,5));}else target.wellbeing.comfort=clamp(target.wellbeing.comfort+rand(.5,1.8));const touch=addEvent(`${a.name}摸了摸${target.name}。`,'good',[],{actor:a.id,action:'petAnimal',target:target.id,position:positionRef(a.position),stimulusIntensity:SOCIAL_STIMULUS.petAnimal.intensity,stimulusKind:SOCIAL_STIMULUS.petAnimal.kind});if(wasSleeping){const wake=tryWakeFromInteraction(target,{...SOCIAL_STIMULUS.petAnimal,reason:`${a.name}的輕觸`,causeIds:[touch]});if(!wake.woke)addEvent(`${target.name}仍然睡著，沒有對摸觸作出明顯回應。`,'normal',[touch],{actor:a.id,target:target.id,action:'sleepDisturbance',stimulusIntensity:wake.intensity,stimulusKind:wake.kind,wakeChance:wake.chance,wakeRoll:wake.roll,position:positionRef(target.position)});}}else{const wasSleeping=isSleeping(target);a.needs.social=clamp(a.needs.social-rand(3,6));const contact=addEvent(`${a.name}向${target.name}發起親近互動。`,'good',[],{actor:a.id,action:'seekHuman',target:target.id,position:positionRef(a.position),stimulusIntensity:SOCIAL_STIMULUS.seekHuman.intensity,stimulusKind:SOCIAL_STIMULUS.seekHuman.kind});let perceivedByTarget=!wasSleeping;if(wasSleeping){const wake=tryWakeFromInteraction(target,{...SOCIAL_STIMULUS.seekHuman,reason:`${a.name}的叫聲與碰觸`,causeIds:[contact]});perceivedByTarget=wake.woke;if(!wake.woke)addEvent(`${target.name}沒有醒來。`,'normal',[contact],{actor:a.id,target:target.id,action:'sleepDisturbance',stimulusIntensity:wake.intensity,stimulusKind:wake.kind,wakeChance:wake.chance,wakeRoll:wake.roll,position:positionRef(target.position)});}const contactEvent=state.causes[contact];if(contactEvent?.data)contactEvent.data.perceivedByTarget=perceivedByTarget;}finishAction(a,{dropHeld:false});}}
 
   function recordCarryRelocationFailure(a,p,target,reason){
@@ -1184,6 +1295,11 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   }
   function stepCarryAgent(a,p){
     const A=agentCarryRuntime(),target=state.agents[p.targetAgent];if(!A||!target){abortAction(a,'抱持目標已不存在',{dropHeld:false});return;}
+    if(p.relocationContext==='sleepSlotConflict'&&!A.relationForCarrier(state,a)&&['toTarget','pickup'].includes(p.phase)){
+      const body=sleepBodyEligibility(state,a),slot=p.originalConflictSlotId&&SP.getSlot(state,p.originalConflictSlotId);
+      const evidence=body.eligible&&slot?assessSleepOpportunity(state,a,slot):body.evidence;
+      if(!body.eligible||!evidence.entryAllowed){deferSleepEntry(a,p,evidence,body.reason||'persistentDisturbance',{slotId:slot?.id||null});return;}
+    }
     if(p.phase==='toTarget'){
       if(!moveToInteraction(a,{kind:'agent',id:target.id},`去抱起${target.name}`,'social'))return;
       p.phase='pickup';return;
@@ -1865,5 +1981,5 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   function supplyStatus(){const worker=activeSupplyActor();return {stock:foodStock(),trigger:state.supply.trigger,workerId:worker?.id||null,workerName:worker?.name||null,trips:state.supply.trips,totalProduced:state.supply.totalProduced};}
   function reset(seed=DEFAULT_SEED){eventSeq=0;const normalizedSeed=normalizeSeed(seed);state=resetStateSource.createState(normalizedSeed);addEvent(`${VERSION} 初始化：活動疲勞、睡眠需求、物種節律、睡眠中互動刺激、物流容器與 Interaction Geometry 使用單一 core state。`,'system',[],{seed:state.seed});return state;}
 
-  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,OBSERVATION_ACQUISITION_VERSION,OBSERVATION_RETRY_TICKS,registerObservationPurpose,hasObservationPurpose:id=>observationPurposes.has(id),observationRetryAllowed,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerNeedDrivenIntentChainProvider,evaluateNeedDrivenIntentChain,needDrivenIntentCandidateScore,applyNeedDrivenIntentChains,NEED_CHAIN_LIMITS,setCandidateFeasibilityDiagnosticSink,candidateFeasibilityTracing,noteCandidateFeasibility,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
+  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,OBSERVATION_ACQUISITION_VERSION,OBSERVATION_RETRY_TICKS,registerObservationPurpose,hasObservationPurpose:id=>observationPurposes.has(id),observationRetryAllowed,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,SLEEP_DISTURBANCE_VERSION,evaluateSleepDisturbance,sleepBodyEligibility,assessSleepOpportunity,sleepOpportunityTargets,assessSleepAdmission,deferSleepEntry,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerNeedDrivenIntentChainProvider,evaluateNeedDrivenIntentChain,needDrivenIntentCandidateScore,applyNeedDrivenIntentChains,NEED_CHAIN_LIMITS,setCandidateFeasibilityDiagnosticSink,candidateFeasibilityTracing,noteCandidateFeasibility,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
 })();

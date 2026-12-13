@@ -38,6 +38,7 @@ const armSleep=(st,a)=>{
   return a.action;
 };
 const addConflictBid=(st,requester,responder,{kind='sleepSlotYield',slot='bed:left',perceived=true}={})=>{
+  Object.assign(requester.needs,{sleepNeed:90,hunger:12,thirst:12});
   const action=kind==='sleepSlotDriveAway'?'sleepSlotDriveAway':'sleepSlotYieldRequest';
   const id=E.addEvent('sleep conflict test bid','normal',[],{actor:requester.id,target:responder.id,action,slot,socialBid:true,bidKind:kind,interactionKind:kind==='sleepSlotDriveAway'?'nonPhysicalDriveAway':'requestYield',expectsResponse:true,bidFrom:requester.id,bidTo:responder.id,perceivedByTarget:perceived});
   st.causes[id].data.bidId=id;return id;
@@ -228,13 +229,13 @@ E.tick();assert.equal(requester.action?.phase,'chooseSurface');assert.equal(requ
 E.tick();assert.equal(requester.action?.sleepTarget?.id,'bed:left','normal Usage ranking should select the now-legal preferred Slot after unseen occupancy clears');assert.equal(requester.conflictResolutionEvidence.length,0,'occupant leaving before observation must not create conflict history');
 
 noIssues('sleep preferred Slot conflict');
-assert.equal(E.SLEEP_SLOT_CONFLICT_VERSION,'11.57.0-sleep-animal-resolution','Sleep Slot Conflict own policy version must advance independently of generic Deliberation');
+assert.equal(E.SLEEP_SLOT_CONFLICT_VERSION,'11.94.0-sleep-conflict-disturbance','Sleep Slot Conflict own policy version must advance independently of generic Deliberation');
 assert.equal(AC.VERSION,'11.46.0-sleep-carry-integration');
 assert.equal(SC.OCCUPANCY_REASSESS_TICKS,1,'occupancy wait must re-enter Deliberation instead of encoding a fixed multi-tick patience contract');
 assert.equal(SC.OCCUPANCY_WAIT_TICKS,undefined,'sleep conflict must not expose a fixed occupancy patience contract');
 assert.equal(SC.ATTENTION_REASSESS_TICKS,1,'attention-only resolution must have an explicit finite reassessment boundary');
 assert.equal(E.DELIBERATION_SCHEMA_VERSION,globalThis.SimWorld.DELIBERATION_SCHEMA_VERSION);
-assert.equal(E.MEMORY_SCHEMA_VERSION,'11.42.0-usage-preference-sleep');
+assert.equal(E.MEMORY_SCHEMA_VERSION,globalThis.SimWorld.MEMORY_SCHEMA_VERSION);
 assert.equal(E.USAGE_PREFERENCE_VERSION,'11.42.0-usage-preference-sleep');
 
 console.log('Sleep preferred Slot conflict × sleeping Agent carry regression: ok');
