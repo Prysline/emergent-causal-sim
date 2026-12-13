@@ -7,7 +7,7 @@ const css=read('styles/observability.css');
 const index=read('index.html');
 const controls=read('src/ui/observability-controls.js');
 
-assert.match(source,/11\.57\.0-debug-inspector-sleep-animal-resolution/,'Debug Inspector diagnostics marker must track the current Sleep conflict projection contract');
+assert.match(source,/const DEBUG_VERSION='11\.94\.0-debug-sleep-disturbance';/,'Debug Inspector diagnostics marker must track the current Sleep Disturbance projection contract');
 for(const view of ['overview','decision','execution','world','perception','social','all'])assert.ok(source.includes(`['${view}'`)||source.includes(`,'${view}'`),`missing Debug Inspector view: ${view}`);
 assert.ok(source.includes("'animalMoveAway'"),'Sleep conflict diagnostics must include the Animal self-displacement candidate');
 assert.match(source,/departurePending/,'Animal move-away rejection projection must distinguish departure already in progress');
