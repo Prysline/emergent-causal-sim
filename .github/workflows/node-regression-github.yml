@@ -3,6 +3,11 @@ name: Node regression (GitHub fallback)
 on:
   workflow_dispatch:
     inputs:
+      food_2a_witness:
+        description: 'Run pinned Matched #16 2A opportunity/lifecycle diagnostic (no production changes)'
+        type: boolean
+        required: false
+        default: false
       food_cycle_diagnostic:
         description: 'Run opt-in R4-C1 Food cycle observation instead of fallback regression'
         type: boolean
@@ -27,13 +32,13 @@ on:
 
 jobs:
   node-regression:
-    if: ${{ !inputs.food_cycle_diagnostic }}
+    if: ${{ !inputs.food_cycle_diagnostic && !inputs.food_2a_witness }}
     uses: ./.github/workflows/node-regression.yml
     with:
       runner: ubuntu-latest
 
   food-cycle-diagnostic:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_cycle_diagnostic }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_cycle_diagnostic && !inputs.food_2a_witness }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -140,3 +145,73 @@ jobs:
         with:
           name: food-r4c1-${{ matrix.case }}-${{ matrix.seed }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/food-r4c1/
+
+  food-2a-opportunity:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.food_2a_witness }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: intact, seed: 20261121, artifact: 16655474909, fixtures: false}
+          - {case: intact, seed: 20261126, artifact: 16655354564, fixtures: false}
+          - {case: intact, seed: 20260911, artifact: 16656625063, fixtures: false}
+          - {case: no-initial-food, seed: 20261121, artifact: 16656003455, fixtures: false}
+          - {case: no-initial-food, seed: 20261126, artifact: 16656625013, fixtures: true}
+          - {case: no-initial-food, seed: 20260911, artifact: 16655433911, fixtures: false}
+          - {case: cat-witness, seed: 20261121, artifact: 16655438325, fixtures: false}
+    steps:
+      - name: Require exclusive diagnostic selection
+        env:
+          OLD_MODE: ${{ inputs.food_cycle_diagnostic }}
+        run: test "$OLD_MODE" = false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          ref: 782162d83cae7766f0c4f355bdb4a7be8b2a74be
+          path: 2a-main
+          persist-credentials: false
+      - name: Retrieve original Matched #16 evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASE: ${{ matrix.case }}
+          SEED: ${{ matrix.seed }}
+          ARTIFACT_ID: ${{ matrix.artifact }}
+        run: |
+          set -euo pipefail
+          name="food-r4c1-$CASE-$SEED-49065959677-1"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq '.name' | grep -Fx "$name"
+          gh run download 49065959677 --repo "$GITHUB_REPOSITORY" --name "$name" --dir 2a-reference
+          test -f 2a-reference/report.json
+          test -f 2a-reference/head-trace-off/report.json
+      - name: Run pinned production opportunity probe
+        env:
+          CASE: ${{ matrix.case }}
+          SEED: ${{ matrix.seed }}
+          FIXTURES: ${{ matrix.fixtures }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/food-2a
+          node --check tests/diagnostics/food-2a-opportunity.mjs
+          node tests/diagnostics/food-2a-opportunity.mjs --repo=2a-main --reference=2a-reference --case="$CASE" --seed="$SEED" --fixtures="$FIXTURES" > artifacts/food-2a/report.json
+          node --input-type=module -e 'import fs from "node:fs"; const r=JSON.parse(fs.readFileSync("artifacts/food-2a/report.json","utf8")); console.log(JSON.stringify({main:r.main,mode:r.mode,seed:r.seed,parity:r.parity,historicalPass:r.historicalPass,witnesses:r.witnesses.length,fixtures:r.fixtures.map(f=>({name:f.name,error:f.error??null}))}));'
+      - name: Existing independent supply and unloading regression
+        if: ${{ matrix.fixtures }}
+        working-directory: 2a-main
+        run: node tests/food-equipment-observation.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: food-2a-${{ matrix.case }}-${{ matrix.seed }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/food-2a/
+          if-no-files-found: warn
+          retention-days: 14
