@@ -30,7 +30,7 @@ const read=p=>JSON.parse(fs.readFileSync(resolve(dir,p),'utf8'));
 const original=read('report.json'),off=read('head-trace-off/report.json');
 for(const x of [original,off]){
   assert.equal(x.sha,MATCHED_HEAD);assert.equal(x.mode,mode);assert.equal(x.seed,seed);
-  assert.equal(x.release,'11.94.0-unified-sleep-disturbance');assert.equal(x.failure,null);
+  assert.equal(x.failure,null);
   assert.equal(x.completedTicks,mode==='cat-witness'?80:320);
   assert.equal(x.stateHashes.length,x.completedTicks+1);
   assert.equal(x.finalValidation.issueCount,0);assert.equal(x.materialLedger.unexplainedGrams,0);
@@ -42,7 +42,7 @@ const {loadProductionBefore}=await import(pathToFileURL(resolve(repo,'tests/help
 globalThis.window=globalThis;
 const scripts=loadProductionBefore('src/ui/core.js');
 const E=SimEngine,A=SimWorldAuthoring,W=SimWorld,SP=SimSpatial,P=SimPerception,K=SimContainerKnowledge,V=SimValidator,I=SimIngredient;
-assert.equal(SimRelease.VERSION,original.release);
+for(const x of [original,off])assert.equal(x.release,SimRelease.VERSION);
 const copy=x=>JSON.parse(JSON.stringify(x));
 const hash=st=>createHash('sha256').update(JSON.stringify(st)).digest('hex');
 const report={main:MAIN,tree:TREE,referenceHead:MATCHED_HEAD,referenceRun:49065959677,artifactId:entry[2],mode,seed,release:SimRelease.VERSION,scripts:scripts.length,
