@@ -326,6 +326,13 @@
     noteFoodDetail(reachable?'inspect.reachable':'inspect.routeUnavailable',{targetId:id,contact,affordance,route:reachable?'reachable':'unreachable',cost:reachable?cost:null});
     return reachable?{id,kind:target.kind,cost,...(evidence?{evidence}:{})}:null;
   }
+  // Candidate filter only. Carrier pickup, supply and unloading share the target
+  // query above and must stay available while an inspection retry is suspended.
+  function inspectionRetryAllowed(st,a,target){
+    const allowed=E.containerInspectionRetryAllowed(st,a,target);
+    if(!allowed)noteFoodDetail('inspect.retrySuspended',{targetId:target.id});
+    return allowed;
+  }
   // Class assignment is a known purpose, not a live inventory or a physical restriction.
   // Remote cargo and occupied volume are read only from the actor's contact records.
   function physicalUnloadingOption(st,a,{sourceId=null,returnEventId=null,enumerate=false}={}){
@@ -350,7 +357,7 @@
       const known=K.readContainer(st,a,carrier.id),items=known.recentItems.filter(x=>x.ingredientTypeId);
       noteFoodDetail(items.length?'unload.recentCargo':'unload.noRecentCargo',{targetId:carrier.id,fresh:known.fresh,observedTick:known.observedTick,sourceEventId:known.sourceEventId});
       if(!items.length){
-        if(!held&&!known.fresh){
+        if(!held&&!known.fresh&&inspectionRetryAllowed(st,a,opportunity)){
           const localBase=54,cost=Math.min(18,opportunity.cost*1.2),score=Math.max(0,localBase-cost);
           choices.push({id:'inspectContainer',sourceId:carrier.id,observedTick:st.tick,score,needChainScore:{localBase,cost,effect:'cargoInformation',information:true,recipeInputs:observedRecipeInputs(record.items)},
             why:['重新確認已知搬運籃內的食材'],
@@ -438,7 +445,7 @@
       noteFoodDetail(fresh?'supply.freshInspectionExists':'supply.noFreshInspection',{targetId:f.id});
       return !fresh;
     })
-      .map(f=>containerInspectionTarget(st,a,f.id)).filter(Boolean)
+      .map(f=>containerInspectionTarget(st,a,f.id)).filter(t=>t&&inspectionRetryAllowed(st,a,t))
       .sort((x,y)=>x.cost-y.cost||x.id.localeCompare(y.id));
     if(unknown.length){
       const choices=unknown.map(t=>{
@@ -726,7 +733,7 @@
   }
   E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v6';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v7';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',traceFoodProvider('food.physicalUnloading',(st,a)=>initialGroup('food.physicalUnloading',physicalUnloadingOption(st,a,{enumerate:true}),true)),490.5);

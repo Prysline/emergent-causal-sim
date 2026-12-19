@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.96.0 — Container Inspection Lifecycle
+
+`inspectContainer` now always ends. Admission records an absolute deadline and, for movable containers, the observed support and position. Another resident's reservation, pickup, relocation or removal ends the attempt as invalidated without tracking the new place; storage Furniture keeps its existing reservation behaviour. Six consecutive ticks without movement, posture transition or slot egress, a missed deadline, or a failed inspection at contact leave one Agent-private retry record, which closes the same opportunity for 32 ticks in inspection candidates and the Builder only. Current sight of the container elsewhere, newer own evidence about it, or newly reached legal contact reopens it. Inspection still takes no reservation and never infers an empty container from failure. Carrier pickup, supply and unloading are unaffected. Physical Replenishment advances to v7; other generations are unchanged. Autonomous cookware inspection (2A) remains out of scope. See `docs/food-current-equipment-observation.md`.
+
 ## 11.95.0 — Loaded Cookware Recovery
 
 A Human whose own current contact or fresh full inspection shows exactly one compatible whole Ingredient in a visible cookware on a Cooking station may resume Cooking without emptying the pot. Remote decisions never read hidden contents; arrival re-inspects and emits `cookMeal/confirmLoadedInput`, or ends without using other contents. Each attempt heats from zero. Ingredients keep one `materialCauseEventId` reference to their latest actual material event; retained Events cover those references, so provenance survives pruning while `containedBy` stays the only location truth. Recent-food veto and batch deficit share one cookware judgement: usable stock is cooked, temporarily unavailable stock blocks a further trip, and only confirmed unusable contents stop counting. Food Cooking advances to v5 and Physical Replenishment to v6; Cooking Preparation, Ingredient, Meal, Container Knowledge and World Authoring generations are unchanged. Emptying or cleaning cookware and autonomous equipment lifecycle remain out of scope. See `docs/food-v1-f1b2-pot-loading.md`.
@@ -49,7 +53,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.95.0-loaded-cookware-recovery`。
+目前 overall runtime marker：`11.96.0-container-inspection-lifecycle`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
