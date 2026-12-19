@@ -25,6 +25,13 @@ assert.equal(A.parseAuthoringJSON(A.serializeAuthoring(doc)).entities.objects.ba
 E.configureResetStateSource('r4a1-real-ingredient-supply',seed=>W.createInitialStateFromAuthoring(doc,seed));
 let serial=0;
 function events(st,kind){return st.events.filter(e=>e.data?.action===kind).reverse();}
+// The material's latest actual event is its R3 return, which itself descends
+// from this exact Ingredient's acquisition. Both links are required.
+function citesActualSupply(st,event,id){
+  const direct=event.causeIds.map(x=>st.causes[x]).find(e=>e?.data?.action==='physicalIngredientSupplyReturn'&&e.data.ingredientIds.includes(id));
+  const seen=new Set(),walk=x=>{if(!x||seen.has(x))return;seen.add(x);(st.causes[x]?.causeIds||[]).forEach(walk);};walk(direct?.id);
+  return [...seen].some(x=>st.causes[x]?.data?.action==='physicalIngredientAcquired'&&st.causes[x].data.ingredientId===id);
+}
 function valid(st,label){const issues=V.validateState(st).issues;assert.deepEqual(issues,[],label+': '+issues.map(i=>i.code).join(','));}
 function until(predicate,label,max=360){
   for(let i=0;i<max;i++){if(predicate())return;E.tick();}
@@ -116,7 +123,7 @@ function assertCargoUnloaded(st,a,carrier,ids){
     const pickup=pickups.find(e=>e.data.objectId===id),transfer=transfers.find(e=>e.data.objectId===id);
     const acquisition=events(st,'physicalIngredientAcquired').find(e=>e.data.ingredientId===id);
     assert.ok(pickup&&transfer&&acquisition);
-    assert.ok(pickup.causeIds.includes(releases[0].id)&&pickup.causeIds.includes(acquisition.id));
+    assert.ok(pickup.causeIds.includes(releases[0].id)&&citesActualSupply(st,pickup,id));
     assert.ok(transfer.causeIds.includes(pickup.id));
     assert.equal(transfer.data.method,'placedSourcePickup');
   }
@@ -144,7 +151,7 @@ function assertCargoUnloaded(st,a,carrier,ids){
   assert.equal(events(st,'takeContainerCargo').length,0,'one-hand path must not invent a second held Object');
   const acquired=events(st,'physicalIngredientAcquired');
   for(const e of events(st,'objectContainerTransfer'))
-    assert.ok(e.causeIds.includes(acquired.find(x=>x.data.ingredientId===e.data.objectId)?.id),'transfer should cite actual R3 acquisition');
+    assert.ok(citesActualSupply(st,e,e.data.objectId),'transfer should cite actual R3 acquisition through its return');
   assert.equal(Object.keys(st.objects).filter(id=>ids.includes(id)).length,3);
   valid(st,'single hand unload with canonical events');
 }
@@ -173,7 +180,7 @@ function assertCargoUnloaded(st,a,carrier,ids){
   assert.deepEqual(O.containedObjects(st,'pantryA').filter(x=>ids.includes(x.id)).map(x=>x.id).sort(),ids);
   assert.ok(events(st,'objectContainerTransfer').every(e=>e.data.method==='placedSourcePickup'));
   for(const pickup of events(st,'takeContainerCargo'))
-    assert.ok(pickup.causeIds.includes(events(st,'physicalIngredientAcquired').find(e=>e.data.ingredientId===pickup.data.objectId)?.id),
+    assert.ok(citesActualSupply(st,pickup,pickup.data.objectId),
       'two-handed pickup must cite the actual R3 Ingredient acquisition');
   valid(st,'two-hand release, take, place');
 }

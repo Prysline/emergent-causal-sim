@@ -7,7 +7,7 @@ loadProductionBefore('src/ui/core.js');
 const E=globalThis.SimEngine,W=globalThis.SimWorld,A=globalThis.SimWorldAuthoring;
 const I=globalThis.SimIngredient,F=globalThis.SimFood,C=globalThis.SimFoodCooking;
 const SP=globalThis.SimSpatial,P=globalThis.SimPerception,V=globalThis.SimValidator,D=globalThis.SimFurnitureDefinitions;
-assert.equal(C.VERSION,'food-cooking-v4-contained-output');
+assert.equal(C.VERSION,'food-cooking-v5-input-event');
 assert.equal(I.VERSION,'food-ingredient-v1');
 assert.equal(F.VERSION,'food-v4-contained-meal');
 assert.equal(D.VERSION,'furniture-definitions-v15-storage-volume');

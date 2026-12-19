@@ -8,7 +8,7 @@ const E=globalThis.SimEngine,W=globalThis.SimWorld,A=globalThis.SimWorldAuthorin
 const I=globalThis.SimIngredient,F=globalThis.SimFood,C=globalThis.SimFoodCooking;
 const O=globalThis.SimObjectHandling,R=globalThis.SimResources,SP=globalThis.SimSpatial;
 const P=globalThis.SimPerception,V=globalThis.SimValidator;
-assert.equal(C.VERSION,'food-cooking-v4-contained-output');
+assert.equal(C.VERSION,'food-cooking-v5-input-event');
 assert.equal(I.VERSION,'food-ingredient-v1');
 assert.equal(F.VERSION,'food-v4-contained-meal');
 
@@ -48,12 +48,12 @@ const contact=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:'stoveA
 assert.ok(Number.isFinite(contact?.traversalCost));
 a.position={...contact.position};
 const forged={kind:'cookMeal',phase:'cooking',ingredientId:ingredient.id,potId:pot.id,
-  stationId:'stoveA',progressTicks:C.REQUIRED_TICKS,loadEventId:null};
+  stationId:'stoveA',progressTicks:C.REQUIRED_TICKS,inputMode:'loadPot',started:st.tick,inputEventId:null};
 a.action=forged;
 for(const id of ['object:'+ingredient.id,'object:'+pot.id,'furniture:stoveA'])st.reservations[id]=a.id;
 const before=Object.keys(st.objects).length;
 const rejected=C.complete(st,a,forged,()=>{throw new Error('forged completion cannot emit an event');});
-assert.deepEqual(rejected,{completed:false,reason:'missing-load-provenance'});
+assert.deepEqual(rejected,{completed:false,reason:'missing-input-provenance'});
 assert.equal(Object.keys(st.objects).length,before);
 assert.equal(st.objects.ingredientA1,ingredient);
 assert.equal(st.objects.ingredientA1.containedBy,'potA');

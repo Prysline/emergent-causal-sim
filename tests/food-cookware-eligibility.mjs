@@ -9,7 +9,7 @@ const I=globalThis.SimIngredient,F=globalThis.SimFood,C=globalThis.SimFoodCookin
 const K=globalThis.SimFoodCookwareEligibility,O=globalThis.SimObjectHandling;
 const V=globalThis.SimValidator;
 assert.equal(K.VERSION,'food-cookware-eligibility-v1');
-assert.equal(C.VERSION,'food-cooking-v4-contained-output');
+assert.equal(C.VERSION,'food-cooking-v5-input-event');
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION);
 
 const doc=legacyResourceWorld(A);

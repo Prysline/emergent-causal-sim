@@ -112,6 +112,7 @@
     const chain=find('needChain','hunger:satisfyHunger');
     if(chain){
       if(action.kind==='observeArea'&&action.observationPurpose==='food.currentEquipment')return '因為肚子餓了，目前不能直接進食，需要先觀察料理設備。';
+      if(action.kind==='cookMeal'&&action.inputMode==='confirmLoadedInput')return '因為肚子餓了，自己檢視過鍋裡有食材，準備接續料理。';
       if(action.kind==='cookMeal')return chain.quality===.75?'因為肚子餓了，需要先確認是否有能料理的食材。':'因為肚子餓了，目前不能直接進食，先準備餐點。';
       if(action.kind==='transferContainedObjects')return '因為肚子餓了，目前需要先將已知食材存入收納處，以便後續料理。';
       if(action.kind==='externalSupply'&&action.mode==='physicalIngredient')return '因為肚子餓了，依已知短缺及補給來源先取得食材。';

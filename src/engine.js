@@ -1,5 +1,5 @@
 (() => {
-  const W=window.SimWorld,SP=window.SimSpatial,R=window.SimResources,O=window.SimObjectHandling,F=window.SimFood,C=window.SimFoodCooking;if(!W||!SP||!R||!O||!F?.consumeMeal||C?.VERSION!=='food-cooking-v4-contained-output')throw new Error('Engine requires canonical World, Spatial, Resources, Object Handling, Food and Cooking contracts.');
+  const W=window.SimWorld,SP=window.SimSpatial,R=window.SimResources,O=window.SimObjectHandling,F=window.SimFood,C=window.SimFoodCooking;if(!W||!SP||!R||!O||!F?.consumeMeal||C?.VERSION!=='food-cooking-v5-input-event')throw new Error('Engine requires canonical World, Spatial, Resources, Object Handling, Food and Cooking contracts.');
   const T=window.SimCharacterTraits,I=window.SimIngredient,S=window.SimObjectStorageVolume;
   if(!T?.value||I?.VERSION!=='food-ingredient-v1'||S?.VERSION!=='object-storage-volume-v1')throw new Error('Engine requires Character Traits, Ingredient and canonical Object Storage Volume contracts.');
   const {VERSION,RESOURCE_TYPES,SPECIES_PROFILES,ZH,DATA_ZH,createInitialState}=W;
@@ -241,7 +241,22 @@
   function entityRef(id){if(!id)return null;if(state.agents[id])return `agent:${id}`;if(state.objects[id])return `object:${id}`;if(state.sources[id])return `source:${id}`;if(state.furniture[id])return `furniture:${id}`;if(SP.getSlot(state,id))return `slot:${id}`;return null;}
   function normalizeEventEntities(data){const refs=new Set(data.entities||[]);for(const k of ['actor','target','container','carrier','source','from','to','furniture']){const ref=entityRef(data[k]);if(ref)refs.add(ref);}if(data.slot)refs.add(`slot:${data.slot}`);return [...refs];}
   function addEvent(text,type='normal',causeIds=[],data={}){const id=`e${++eventSeq}`,payload={...data,entities:normalizeEventEntities(data)},e={id,tick:state.tick,time:timeStr(),text,type,causeIds:[...new Set(causeIds.filter(Boolean))],data:payload};state.events.unshift(e);state.causes[id]=e;if(state.events.length>300)state.events.pop();if(eventSeq%200===0)pruneCauses();dispatchEventCreated(e);return id;}
-  function pruneCauses(){const keep=new Set(state.events.map(e=>e.id));for(const a of Object.values(state.agents)){
+  // An Ingredient keeps one reference to its latest actual material event. Location
+  // stays with containedBy/supportId/held; this is provenance, not a second truth.
+  function materialCause(objectOrId){
+    const object=typeof objectOrId==='string'?state.objects[objectOrId]:objectOrId,id=object?.materialCauseEventId;
+    return id&&state.causes[id]?id:null;
+  }
+  // Call only after an actual event exists. Eventless low-level moves keep the previous cause.
+  function recordMaterialCause(objectId,eventId){
+    const object=state.objects[objectId];
+    if(object&&I.hasIngredient(object)&&state.causes[eventId])object.materialCauseEventId=eventId;
+    return eventId;
+  }
+  function pruneCauses(){const keep=new Set(state.events.map(e=>e.id));
+  for(const object of Object.values(state.objects))for(const key of ['materialCauseEventId','producedByEventId','servedByEventId'])if(object[key])keep.add(object[key]);
+  for(const a of Object.values(state.agents)){
+    if(a.action?.kind==='cookMeal'&&a.action.inputEventId)keep.add(a.action.inputEventId);
     if(a.causes?.intoxication)keep.add(a.causes.intoxication);
     for(const observation of a.containerObservations||[])if(observation.sourceEventId)keep.add(observation.sourceEventId);
     for(const experience of a.offMapIngredientExperiences||[])if(experience.sourceEventId)keep.add(experience.sourceEventId);
@@ -260,7 +275,7 @@
       // this window, not every candidate or the actor's general memories.
       const thought=state.thoughts?.[a.id],pick=thought?.pick;
       if(!a.action.decisionId&&a.action.started===state.tick&&thought?.tick===state.tick&&pick?.id===a.action.kind&&
-        ['targetAgent','ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId','observationPurpose'].every(k=>pick[k]==null||pick[k]===a.action[k])&&
+        ['targetAgent','ingredientId','stationId','potId','inputMode','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId','observationPurpose'].every(k=>pick[k]==null||pick[k]===a.action[k])&&
         (pick.id!=='observeArea'||JSON.stringify(pick.targetTile)===JSON.stringify(a.action.targetTile)))
         retainContributors(pick.decisionContributors);
     }
@@ -378,10 +393,10 @@
       ||!SP.isAtInteraction(state,a,{kind:target.kind,id:target.id},target.kind==='object'?'receive':'default'))return null;
     state.objects[objectId].containedBy=destinationId;
     rememberOwnTransfer(a,objectId,sourceId,destinationId);
-    const acquisition=Object.values(state.causes).find(e=>e.data?.action==='physicalIngredientAcquired'&&e.data.ingredientId===objectId)?.id||null;
     const eventId=addEvent(a.name+'把'+endpointName(objectId)+'從'+endpointName(sourceId)+'轉移至'+endpointName(destinationId)+'。','good',
-      [...causeIds,acquisition].filter(Boolean),{actor:a.id,action:'objectContainerTransfer',objectId,from:sourceId,to:destinationId,
+      [...causeIds,materialCause(objectId)].filter(Boolean),{actor:a.id,action:'objectContainerTransfer',objectId,from:sourceId,to:destinationId,
         sourceId,destinationId,method:'oneHandHeldSource',entities:['object:'+objectId,'object:'+sourceId,targetKey]});
+    recordMaterialCause(objectId,eventId);
     return Object.freeze({eventId,objectId,sourceId,destinationId});
   }
   function takeContainedObject(aOrId,id){const a=typeof aOrId==='string'?state.agents?.[aOrId]:aOrId,object=state.objects?.[id];if(!a||!object?.containedBy)return false;return holdObject(a,id);}
@@ -904,7 +919,13 @@
         if(choice.storageSourceId!=null){
           const plan=window.SimEngine?.validatePantryCookingChoice?.(state,a,choice);
           action=plan?{...base,phase:'toStorage',storageSourceId:plan.storageSourceId,sourceId:plan.sourceId,
-            stationId:plan.stationId,potId:plan.potId,recipeId:C.RECIPE_ID,progressTicks:0,pickupEventId:null,loadEventId:null}:null;
+            stationId:plan.stationId,potId:plan.potId,inputMode:'loadPot',recipeId:C.RECIPE_ID,progressTicks:0,pickupEventId:null,inputEventId:null}:null;
+          break;
+        }
+        if(choice.inputMode!=null){
+          const plan=window.SimEngine?.validateLoadedCookingChoice?.(state,a,choice);
+          action=plan?{...base,phase:'toLoadedPot',ingredientId:plan.ingredientId,stationId:plan.stationId,potId:plan.potId,
+            inputMode:'confirmLoadedInput',recipeId:C.RECIPE_ID,progressTicks:0,inputEventId:null}:null;
           break;
         }
         const context=choice.ingredientId&&choice.stationId?C.eligible(state,choice.ingredientId,choice.stationId,{potId:choice.potId}):null;
@@ -919,7 +940,7 @@
           &&(!reservationOwner('object:'+context.pot.id)||reservationOwner('object:'+context.pot.id).id===a.id)
           &&(!reservationOwner('furniture:'+context.station.id)||reservationOwner('furniture:'+context.station.id).id===a.id)
           &&Number.isFinite(targetTraversalCost(a,stationTarget,'default'));
-        action=available?{...base,phase:'toStation',ingredientId:context.ingredient.id,stationId:context.station.id,potId:context.pot.id,sourceId:context.sourceId,recipeId:C.RECIPE_ID,progressTicks:0,pickupEventId:null,loadEventId:null}:null;
+        action=available?{...base,phase:'toStation',ingredientId:context.ingredient.id,stationId:context.station.id,potId:context.pot.id,sourceId:context.sourceId,inputMode:'loadPot',recipeId:C.RECIPE_ID,progressTicks:0,pickupEventId:null,inputEventId:null}:null;
         break;
       }
       case'read':{const object=state.objects?.[choice.targetObject],target=object?{kind:'object',id:object.id}:null,valid=a.kind==='human'&&object?.affordances?.includes('read')&&Number.isFinite(targetTraversalCost(a,target,'read'));action=valid?{...base,phase:SP.isAtInteraction(state,a,target,'read')?'reading':'move',targetObject:object.id,feedbackUnits:0,feedbackGoal:6}:null;break;}
@@ -1474,6 +1495,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
           actor:a.id,action:'physicalIngredientAcquired',sourceId:source.id,ingredientId:id,
           carrier:carrier.id,objectId:id,amountGrams:I.massGrams(candidate),
           sourceRemainingUnits:source.availableUnits,entities:['object:'+id,'object:'+carrier.id]});
+      recordMaterialCause(id,p.lastAcquisitionEventId);
       rememberOwnTransfer(a,id,null,carrier.id);
       containerKnowledge(a)?.recordSourceExperience(state,a,source.id,'acquired',p.lastAcquisitionEventId);
       if(source.availableUnits===0)rememberSourceExhausted(a,p);
@@ -1492,6 +1514,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       actor:a.id,action:'physicalIngredientSupplyReturn',sourceId:source.id,exitId:exit.id,
       carrier:carrier.id,ingredientIds:acquiredIds,entities:['object:'+carrier.id,...acquiredIds.map(id=>'object:'+id)],
       position:positionRef(a.position)});
+    for(const id of acquiredIds)recordMaterialCause(id,returnEventId);
     if(canContinue){
       const choice=window.SimEngine.physicalUnloadingOption?.(state,a,{sourceId:carrier.id,returnEventId});
       const next=choice?.id==='transferContainedObjects'?buildAction(a,choice):null;
@@ -1508,11 +1531,6 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
 
 
   // One physical transfer owner; autonomous callers only select a known class.
-  function cargoReturnCause(p,objectId){
-    if(!p.autonomous)return null;
-    if(p.returnEventId&&state.causes[p.returnEventId]?.data?.ingredientIds?.includes(objectId))return p.returnEventId;
-    return Object.values(state.causes).find(e=>e.data?.action==='physicalIngredientSupplyReturn'&&e.data.carrier===p.sourceId&&e.data.ingredientIds?.includes(objectId))?.id||null;
-  }
   function stepTransferContainedObjects(a,p){
     const source=state.objects?.[p.sourceId],target=SP.objectContainerTarget(state,p.destinationId);
     if(!source||source.portable!==true||source.objectContainment!==true||source.resourceContainer===true
@@ -1579,7 +1597,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       const objectId=p.observedIds[p.nextIndex];
       if(!objectId){finishAction(a);return;}
       const observed=inspectContainedObjects(a,source.id);
-      const transferred=observed&&transferContainedObject(a,objectId,target.id,observed,[p.lastTransferEventId,cargoReturnCause(p,objectId)]);
+      const transferred=observed&&transferContainedObject(a,objectId,target.id,observed,[p.lastTransferEventId]);
       if(!transferred){if(p.autonomous)inspectAndRemember(a,target.id);abortAction(a,'物件轉移的接觸、容量或預約檢查失敗');return;}
       p.lastTransferEventId=transferred.eventId;p.nextIndex++;
       if(p.nextIndex>=p.observedIds.length)finishAction(a);
@@ -1613,10 +1631,10 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!reserve('object:'+objectId,a)){p.wait++;if(p.wait>=MAX_INTERACTION_WAIT)abortAction(a,'內容物預約逾時');return;}
       if(!takeContainedObject(a,objectId)){abortAction(a,'物件取出失敗');return;}
       p.itemId=objectId;
-      const acquisition=Object.values(state.causes).find(e=>e.data?.action==='physicalIngredientAcquired'&&e.data.ingredientId===objectId)?.id||null;
       p.pickupEventId=addEvent(a.name+'從'+source.name+'取出'+endpointName(objectId)+'。','normal',
-        [p.lastTransferEventId,p.releaseEventId,acquisition,cargoReturnCause(p,objectId)].filter(Boolean),
+        [p.lastTransferEventId,p.releaseEventId,materialCause(objectId)].filter(Boolean),
         {actor:a.id,action:'takeContainerCargo',objectId,from:source.id,entities:['object:'+source.id,'object:'+objectId]});
+      recordMaterialCause(objectId,p.pickupEventId);
       p.phase='carryChild';return;
     }
     if(p.phase==='carryChild'){
@@ -1633,6 +1651,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
         [p.pickupEventId].filter(Boolean),{actor:a.id,action:'objectContainerTransfer',
           objectId:p.itemId,from:source.id,to:target.id,sourceId:source.id,destinationId:target.id,method:'placedSourcePickup',
           entities:['object:'+p.itemId,'object:'+source.id,(target.kind==='object'?'object:':'furniture:')+target.id]});
+      recordMaterialCause(p.itemId,p.lastTransferEventId);
       releaseReservation('object:'+p.itemId,a);
       p.itemId=null;p.pickupEventId=null;p.nextIndex++;p.phase='takePlaced';return;
     }
@@ -1659,7 +1678,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       }
       if(!SP.isAtInteraction(state,a,{kind:'object',id:object.id},'pickup')||!holdObject(a,object.id)){abortAction(a,'無法在合法位置拿取物件');return;}
       releaseReservation('object:'+object.id,a);
-      addEvent(a.name+'拿起了'+endpointName(object.id)+'，準備歸位。','normal',[],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,action:'takeForPutAway'});
+      recordMaterialCause(object.id,addEvent(a.name+'拿起了'+endpointName(object.id)+'，準備歸位。','normal',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,action:'takeForPutAway'}));
       p.phase='toStorage';return;
     }
     if(a.held!==p.targetObject){abortAction(a,'搬運中失去目標物件',{dropHeld:false});return;}
@@ -1669,7 +1688,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(p.phase==='store'){
       if(!SP.isAtInteraction(state,a,{kind:'furniture',id:dest.id},'default')||!containHeldObject(a,dest.id)){abortAction(a,'無法在指定收納處放入物件');return;}
-      addEvent(a.name+'把'+endpointName(object.id)+'收進'+endpointName(dest.id)+'。','good',[],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,action:'putAwayObject'});
+      recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'收進'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,action:'putAwayObject'}));
       finishAction(a,{dropHeld:false});return;
     }
     abortAction(a,'未知的收納階段');
@@ -1755,6 +1774,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
         actor:a.id,action:'workspaceRelocate',activity:p.kind,objectId:w.blockerId,workspaceSupportId:prep.id,
         supportId:placement.supportId,position:positionRef(placement.node),
         entities:['object:'+w.blockerId,'furniture:'+prep.id]});
+      recordMaterialCause(w.blockerId,w.lastEventId);
       releaseReservation('object:'+w.blockerId,a);
       w.blockerId=null;w.pickupEventId=null;
       delete p.intentionalPlacement;delete p.spatialGoal;delete p.locomotionStep;delete p.locomotionCredit;clearLocomotionState(a);
@@ -1776,9 +1796,10 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!workspaceBlockerAvailable(a,w,object,w.cellKey)||!holdObject(a,object.id)){
         releaseReservation('object:'+object.id,a);w.blockerId=null;return;
       }
-      w.pickupEventId=addEvent(a.name+'拿起妨礙工作面的'+endpointName(object.id)+'。','normal',[w.lastEventId].filter(Boolean),{
+      w.pickupEventId=addEvent(a.name+'拿起妨礙工作面的'+endpointName(object.id)+'。','normal',[w.lastEventId,materialCause(object)].filter(Boolean),{
         actor:a.id,action:'workspacePickup',activity:p.kind,objectId:object.id,workspaceSupportId:prep.id,
         entities:['object:'+object.id,'furniture:'+prep.id]});
+      recordMaterialCause(object.id,w.pickupEventId);
       return;
     }
     if(!approachWorkspaceSupport(a,p,prep.id,'前往確認備料工作面'))return;
@@ -1827,10 +1848,9 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
         abortAction(a,'無法在目前接觸位置取出食材',{dropHeld:false});return;
       }
       p.ingredientId=ingredient.id;
-      const prior=Object.values(state.causes).reverse().find(e=>e.data?.action==='objectContainerTransfer'&&e.data.objectId===ingredient.id&&e.data.to===pantry.id)
-        ||Object.values(state.causes).reverse().find(e=>e.data?.action==='physicalIngredientAcquired'&&e.data.ingredientId===ingredient.id);
-      p.storagePickupEventId=addEvent(a.name+'從'+endpointName(pantry.id)+'取出'+endpointName(ingredient.id)+'。','normal',[prior?.id].filter(Boolean),
+      p.storagePickupEventId=addEvent(a.name+'從'+endpointName(pantry.id)+'取出'+endpointName(ingredient.id)+'。','normal',[materialCause(ingredient)],
         {actor:a.id,action:'takeContainerCargo',objectId:ingredient.id,from:pantry.id,entities:['furniture:'+pantry.id,'object:'+ingredient.id]});
+      recordMaterialCause(ingredient.id,p.storagePickupEventId);
       p.phase='stageIngredient';return;
     }
     if(p.phase==='stageIngredient'){
@@ -1860,12 +1880,42 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       p.preparationEventId=addEvent(a.name+'將食材放在'+endpointName(prep.id)+'。','normal',[p.storagePickupEventId,p.workspaceEventId].filter(Boolean),{
         actor:a.id,action:'objectSupportPlacement',objectId:p.ingredientId,supportId:prep.id,sourceId:pantry.id,
         position:positionRef(placement.node),entities:['object:'+p.ingredientId,'furniture:'+prep.id]});
+      recordMaterialCause(p.ingredientId,p.preparationEventId);
       releaseReservation('furniture:'+pantry.id,a);
       releaseReservation('furniture:'+prep.id,a);
       p.phase='toStation';return;
     }
   }
+  // Continue an already loaded whole Ingredient. The plan rests on this actor's
+  // evidence; live contents are read only by the actual inspection at contact.
+  function stepLoadedInput(a,p){
+    if(a.held){abortAction(a,'接續料理前必須有空手',{dropHeld:false});return;}
+    if(a.offMap||!C.potsOnStation(state,p.stationId).some(pot=>pot.id===p.potId)){
+      abortAction(a,'預定使用的鍋具或爐具已失效',{dropHeld:false});return;
+    }
+    if(!reserve('object:'+p.potId,a)||!reserve('furniture:'+p.stationId,a)){
+      p.wait=(p.wait||0)+1;
+      if(p.wait>=MAX_INTERACTION_WAIT)abortAction(a,'料理設備仍由他人使用',{dropHeld:false});
+      return;
+    }
+    if(!moveToInteraction(a,{kind:'object',id:p.potId},'前往確認鍋內食材','pickup'))return;
+    const observed=inspectAndRemember(a,p.potId);
+    const context=observed?.objectIds.length===1&&observed.objectIds[0]===p.ingredientId
+      ?C.eligible(state,p.ingredientId,p.stationId,{actorId:a.id,potId:p.potId}):null;
+    if(context?.location!=='loaded'||!reserve('object:'+p.ingredientId,a)){
+      abortAction(a,'到場檢視後，鍋內沒有預期且可用的完整食材',{dropHeld:false});return;
+    }
+    const inspection=containerKnowledge(a)?.readContainer(state,a,p.potId)?.sourceEventId;
+    p.inputEventId=addEvent(a.name+'確認鍋內的完整食材，準備接續料理。','normal',[materialCause(p.ingredientId),inspection].filter(Boolean),{
+      actor:a.id,action:'cookMeal',phase:'confirmLoadedInput',attemptStartedTick:p.started,ingredientId:p.ingredientId,
+      potId:p.potId,stationId:p.stationId,unit:'g',inputMassGrams:context.inputMassGrams,
+      entities:['object:'+p.ingredientId,'object:'+p.potId,'furniture:'+p.stationId]
+    });
+    recordMaterialCause(p.ingredientId,p.inputEventId);
+    p.wait=0;p.phase='toCookingContact';
+  }
   function stepCookMeal(a,p){
+    if(p.phase==='toLoadedPot'){stepLoadedInput(a,p);return;}
     if(['toStorage','prepareWorkspace','returnForIngredient','stageIngredient'].includes(p.phase)){stepPantryCooking(a,p);return;}
     const context=C.eligible(state,p.ingredientId,p.stationId,{actorId:a.id,potId:p.potId});
     if(!context||context.pot.id!==p.potId){
@@ -1897,11 +1947,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!holdObject(a,p.ingredientId)){
         abortAction(a,'無法拿取料理材料',{dropHeld:false});return;
       }
-      p.pickupEventId=addEvent(a.name+'從合法支撐表面取得完整料理食材。','normal',[p.preparationEventId].filter(Boolean),{
+      p.pickupEventId=addEvent(a.name+'從合法支撐表面取得完整料理食材。','normal',[p.preparationEventId,materialCause(p.ingredientId)].filter(Boolean),{
         actor:a.id,action:'cookMeal',phase:'pickupIngredient',ingredientId:p.ingredientId,
         sourceId:p.sourceId,potId:p.potId,stationId:p.stationId,
         entities:['object:'+p.ingredientId,'furniture:'+p.sourceId,'object:'+p.potId,'furniture:'+p.stationId]
       });
+      recordMaterialCause(p.ingredientId,p.pickupEventId);
       p.phase='toPot';return;
     }
     if(p.phase==='toPot'){
@@ -1912,11 +1963,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!containHeldObject(a,p.potId)){
         abortAction(a,'鍋具無法合法收納料理材料',{dropHeld:true});return;
       }
-      p.loadEventId=addEvent(a.name+'將完整食材放入料理鍋。','normal',[p.pickupEventId].filter(Boolean),{
-        actor:a.id,action:'cookMeal',phase:'loadPot',ingredientId:p.ingredientId,
+      p.inputEventId=addEvent(a.name+'將完整食材放入料理鍋。','normal',[p.pickupEventId].filter(Boolean),{
+        actor:a.id,action:'cookMeal',phase:'loadPot',attemptStartedTick:p.started,ingredientId:p.ingredientId,
         potId:p.potId,stationId:p.stationId,unit:'g',inputMassGrams:context.inputMassGrams,
         entities:['object:'+p.ingredientId,'object:'+p.potId,'furniture:'+p.stationId]
       });
+      recordMaterialCause(p.ingredientId,p.inputEventId);
       p.phase='toCookingContact';return;
     }
     if(p.phase==='toCookingContact'){

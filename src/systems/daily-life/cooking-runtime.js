@@ -1,6 +1,6 @@
 (() => {
   const E=window.SimEngine,C=window.SimFoodCooking,P=window.SimPerception,SP=window.SimSpatial,F=window.SimFood;
-  if(!E?.registerDecisionOptionProvider||C?.VERSION!=='food-cooking-v4-contained-output'||!P?.classifyObjectPointVisualAvailability||!P?.lacksVisualPoseEnvelopeForSupportedLocomotion||!SP?.bestInteractionPositionResult||!F?.isExposedCookingMealContainer||!C?.cookwareAcceptsInputVolume)throw new Error('Cooking runtime requires canonical Engine, Food, Perception and Spatial contracts.');
+  if(!E?.registerDecisionOptionProvider||C?.VERSION!=='food-cooking-v5-input-event'||!P?.classifyObjectPointVisualAvailability||!P?.lacksVisualPoseEnvelopeForSupportedLocomotion||!SP?.bestInteractionPositionResult||!F?.isExposedCookingMealContainer||!C?.cookwareAcceptsInputVolume)throw new Error('Cooking runtime requires canonical Engine, Food, Perception and Spatial contracts.');
   // Opt-in observation of actual initial-provider branches. No state, route or RNG query.
   let foodCandidateDiagnosticSink=null,activeFoodCandidateTrace=null;
   function setFoodCandidateDiagnosticSink(sink){
@@ -69,6 +69,66 @@
         {kind:'spatial',key:'cookingStationTraversalCost',role:'cost',value:target.traversalCost}
       ]};
   }
+  // Private contents evidence for one pot: the actor's current legal contact, or a
+  // still-fresh full inspection. A transfer-only record, another resident's
+  // knowledge or a remote live query never proves what the pot holds.
+  function cookwareContentsEvidence(st,a,potId){
+    const contact=E.inspectContainedObjects(a,potId);
+    if(contact)return {contact:true,items:contact.objectIds.map(id=>{const o=st.objects[id];
+      return {objectId:id,ingredientTypeId:o.ingredient?.typeId||null,meal:o.meal!==undefined,volumeCubicMeters:window.SimObjectStorageVolume.physicalVolumeCubicMeters(o)};}),
+      evidence:{kind:'observation',key:'loadedCookwareContact',role:'evidence',sourceId:potId,observedTick:st.tick}};
+    const memory=window.SimContainerKnowledge?.readContainer(st,a,potId);
+    return memory?.fresh?{contact:false,items:memory.items,
+      evidence:{kind:'observation',key:'loadedCookwareObservation',role:'evidence',sourceId:potId,observedTick:memory.observedTick,sourceEventId:memory.sourceEventId}}:null;
+  }
+  // One compatible whole Ingredient, judged from the evidence items only.
+  function soleCookableItem(pot,items){
+    const item=items.length===1?items[0]:null,capacity=window.SimObjectStorageVolume.storageOf(pot)?.capacityCubicMeters;
+    return item&&C.acceptsIngredientType(item.ingredientTypeId)&&item.volumeCubicMeters<=capacity+Math.max(1e-12,capacity*1e-9)?item:null;
+  }
+  function currentCookwareEvidence(st,a,pot){
+    if(SP.isAtInteraction(st,a,{kind:'object',id:pot.id},'pickup'))return true;
+    const at=SP.objectPosition(st,pot.id);
+    if(!at||(at.x===a.position.x&&at.y===a.position.y))return false;
+    return P.classifyObjectPointVisualAvailability(st,a,pot)?.visualAvailable===true;
+  }
+  // Shared admission of initial decision, Builder and replenishment judgement.
+  function loadedCookingOptions(st,a){
+    if(st!==E.getState()||a?.kind!=='human'||a.offMap||a.held||!window.SimObjectHandling||window.SimObjectHandling.availableSupportHands(st,a)<1||
+      P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return [];
+    const options=[];
+    for(const station of Object.values(st.furniture||{}).filter(f=>f.cookingStation===true).sort((x,y)=>x.id.localeCompare(y.id)))for(const pot of C.potsOnStation(st,station.id)){
+      const contents=cookwareContentsEvidence(st,a,pot.id),item=contents&&soleCookableItem(pot,contents.items);
+      if(!item)continue;
+      if(!currentCookwareEvidence(st,a,pot)){noteFoodDetail('loaded.cookwareNotObserved',{potId:pot.id});continue;}
+      // Seeing that Ingredient elsewhere contradicts the remembered contents.
+      const ingredient=st.objects[item.objectId];
+      if(!contents.contact&&ingredient&&P.classifyObjectPointVisualAvailability(st,a,ingredient)?.visualAvailable===true){noteFoodDetail('loaded.contentsContradicted',{potId:pot.id});continue;}
+      // Remote evidence does not query the hidden Ingredient's reservation; arrival does.
+      if(['object:'+pot.id,'furniture:'+station.id,...(contents.contact?['object:'+item.objectId]:[])].some(key=>st.reservations?.[key]&&st.reservations[key]!==a.id)){noteFoodDetail('loaded.reserved',{potId:pot.id,worldCheck:true});continue;}
+      const reach=SP.bestInteractionPositionResult(st,a,{kind:'object',id:pot.id},'pickup')?.traversalCost;
+      const target=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:station.id},'default')?.traversalCost;
+      if(![reach,target].every(Number.isFinite)){noteFoodDetail('loaded.routeUnavailable',{potId:pot.id,stationId:station.id});continue;}
+      const traversal=Math.max(reach,target),localBase=24+Math.min(80,Number(a.needs?.hunger)||0)*.65,cost=Math.min(18,traversal*1.8);
+      options.push({id:'cookMeal',inputMode:'confirmLoadedInput',ingredientId:item.objectId,stationId:station.id,potId:pot.id,
+        observed:{ingredientId:item.objectId,potId:pot.id,observedTick:st.tick,contentsContact:contents.contact,contentsEventId:contents.evidence.sourceEventId??null},
+        score:Math.max(0,localBase-cost),needChainScore:{localBase,cost,effect:'meal',information:false},
+        why:['本人檢視得知鍋內已有完整食材','到場重新確認後接續單批料理'],
+        decisionContributors:[
+          contents.evidence,
+          {kind:'observation',key:'cookwareVisualAvailability',role:'evidence',objectId:pot.id,observedTick:st.tick},
+          {kind:'need',key:'hunger',role:'motivation',value:Number(a.needs?.hunger)||0},
+          {kind:'spatial',key:'cookingStationTraversalCost',role:'cost',value:traversal}
+        ]});
+    }
+    return options;
+  }
+  function validateLoadedCookingChoice(st,a,choice){
+    const e=choice.observed;
+    if(choice.inputMode!=='confirmLoadedInput'||e?.observedTick!==st.tick)return null;
+    return loadedCookingOptions(st,a).find(current=>['ingredientId','stationId','potId'].every(key=>current[key]===choice[key])&&
+      ['ingredientId','potId','contentsContact','contentsEventId'].every(key=>current.observed[key]===e[key]))||null;
+  }
   function decisionOptionFor(st,a,{enumerate=false}={}){
     if(a?.kind!=='human'||a.offMap||a.held)return rejectFoodCandidate('cooking.actorOrHandsUnavailable');
     if(P.lacksVisualPoseEnvelopeForSupportedLocomotion(a))return rejectFoodCandidate('cooking.visualPoseUnavailable');
@@ -79,6 +139,7 @@
     for(const station of stations)for(const ingredient of ingredients)for(const pot of C.potsOnStation(st,station.id)){
       const pick=candidate(st,a,ingredient,station,pot);if(pick)options.push(pick);
     }
+    options.push(...loadedCookingOptions(st,a));
     options.sort((a,b)=>b.score-a.score||a.stationId.localeCompare(b.stationId)||a.ingredientId.localeCompare(b.ingredientId)||a.potId.localeCompare(b.potId));
     return legalOptions(options,enumerate,'cooking.noExposedOption');
   }
@@ -332,6 +393,29 @@
   function physicalSupplyCarrierEligible(st,a,carrier){
     return carrier.portable===true&&carrier.objectContainment===true&&carrier.resourceContainer!==true&&carrier.cookingEligible!==true&&!carrier.canEatFrom&&O.canHoldObject(st,a,carrier);
   }
+  // One judgement of remembered food in currently observed cookware, shared by the
+  // recent-food veto and the batch deficit. Everything not listed still blocks supply.
+  //   'retained': stock exists but cannot be used now; no trip for more, while other
+  //               legal storage inspection may proceed.
+  //   'unusable': own contact or fresh full inspection proves no existing consumer.
+  // Unknown, stale or partial evidence is never proof of an empty pot or a shortage.
+  function cookwareFoodJudgement(st,a,records){
+    const judged=new Map(),loaded=loadedCookingOptions(st,a),eatable=E.canSatisfyHunger(a);
+    for(const record of records){
+      const pot=record.containerKind==='object'?st.objects?.[record.containerId]:null;
+      const foods=record.recentItems.filter(item=>item.ingredientTypeId||item.meal);
+      if(!foods.length||!window.SimFoodCookwareEligibility.cookingEligible(pot)||E.holderOf(pot.id)||!currentCookwareEvidence(st,a,pot))continue;
+      const contents=cookwareContentsEvidence(st,a,pot.id);
+      for(const item of foods){
+        if(item.meal?eatable:loaded.some(x=>x.potId===pot.id&&x.ingredientId===item.objectId))continue;
+        const gone=contents?.contact&&!contents.items.some(x=>x.objectId===item.objectId);
+        const unusable=!!contents&&(gone||(item.meal?!F.isExposedCookingMealContainer(pot):!soleCookableItem(pot,contents.items)));
+        judged.set(item.objectId,unusable?'unusable':'retained');
+        noteFoodDetail(unusable?'supply.cookwareFoodUnusable':'supply.cookwareFoodRetained',{targetId:pot.id,observedTick:contents?.evidence.observedTick??null});
+      }
+    }
+    return judged;
+  }
   function physicalReplenishmentOption(st,a,priorOptions=null,{enumerate=false}={}){
     const K=window.SimContainerKnowledge,I=window.SimIngredient,S=window.SimObjectStorageVolume;
     if(a?.kind!=='human'||a.offMap||a.held)return rejectFoodCandidate('supply.actorOrHandsUnavailable');
@@ -344,7 +428,8 @@
     if(priorOptions?priorOptions.some(x=>x.decisionProviderId==='food.physicalUnloading'&&x.score>0):physicalUnloadingOption(st,a))return rejectFoodCandidate('supply.unloadingOptionExists');
     const records=a.containerObservations.map(x=>K.readContainer(st,a,x.containerId));
     if(E.candidateFeasibilityTracing?.())for(const record of records)noteFoodDetail(record.fresh?'supply.observationFresh':record.observedTick==null?'supply.observationPartial':'supply.observationStale',{targetId:record.containerId,observedTick:record.observedTick,sourceEventId:record.sourceEventId});
-    if(records.some(x=>{const hasFood=x.recentItems.some(item=>item.ingredientTypeId||item.meal);if(hasFood)noteFoodDetail('supply.recentFoodWitness',{targetId:x.containerId,observedTick:x.observedTick,sourceEventId:x.sourceEventId});return hasFood;}))return rejectFoodCandidate('supply.recentKnownFood');
+    const blockedFood=cookwareFoodJudgement(st,a,records);
+    if(records.some(x=>{const hasFood=x.recentItems.some(item=>(item.ingredientTypeId||item.meal)&&!blockedFood.has(item.objectId));if(hasFood)noteFoodDetail('supply.recentFoodWitness',{targetId:x.containerId,observedTick:x.observedTick,sourceEventId:x.sourceEventId});return hasFood;}))return rejectFoodCandidate('supply.recentKnownFood');
     if(priorOptions?priorOptions.some(x=>x.id==='eat'||(x.id==='cookMeal'&&x.ingredientId)):(E.canSatisfyHunger(a)||decisionOptionFor(st,a)))return rejectFoodCandidate('supply.directEatOrExposedCookExists');
     const inspected=records.filter(x=>x.containerKind==='furniture'&&x.fresh);
     const unknown=Object.values(st.furniture||{}).filter(f=>{
@@ -368,6 +453,7 @@
       if(choices[0].score<=0)noteFoodCandidateRejection('supply.inspectionNonpositiveScore');
       return enumerate?choices:choices[0].score>0?choices[0]:null;
     }
+    if([...blockedFood.values()].includes('retained'))return rejectFoodCandidate('supply.knownFoodRetained');
     const empty=inspected.filter(x=>!x.items.some(item=>item.ingredientTypeId||item.meal));
     if(!empty.length)return rejectFoodCandidate('supply.noFreshObservedShortage',{freshInspectedCount:inspected.length});
     if(E.candidateFeasibilityTracing?.())noteFoodDetail('supply.shortageWitness',{targetIds:empty.map(x=>x.containerId)});
@@ -381,7 +467,7 @@
       const exitCost=SP.traversalCost(st,a,exit.access);
       if(!Number.isFinite(exitCost)){noteFoodCandidateRejection('supply.exitRouteUnavailable');continue;}
       // The current Cooking consumer requires one whole Ingredient per batch.
-      const knownUnits=records.reduce((sum,x)=>sum+x.recentItems.filter(item=>item.ingredientTypeId===source.ingredientTypeId).length,0);
+      const knownUnits=records.reduce((sum,x)=>sum+x.recentItems.filter(item=>item.ingredientTypeId===source.ingredientTypeId&&blockedFood.get(item.objectId)!=='unusable').length,0);
       const unitLimit=Math.max(0,1-knownUnits);
       if(unitLimit===0){noteFoodCandidateRejection('supply.noBatchDeficit');continue;}
       const sample=I.createIngredientObject({id:'replenishment-sample',typeId:source.ingredientTypeId,containedBy:'sample'});
@@ -532,7 +618,7 @@
             // Local/exposed Cooking already proves the actual ingredient and
             // cookware eligibility. Hunger also requires an exposed reachable output.
             return observedMealOutputReach(st,a,pot)?
-              {availability:'satisfied',evidenceRefs:[{kind:'observation',key:'downstreamCookwareMealExposure',objectId:pot.id,observedTick:st.tick}]}:
+              {availability:'satisfied',evidenceRefs:[...option.decisionContributors.filter(x=>['loadedCookwareContact','loadedCookwareObservation'].includes(x.key)),{kind:'observation',key:'downstreamCookwareMealExposure',objectId:pot.id,observedTick:st.tick}]}:
               {availability:'unknown'};
           }
           const memory=K.readContainer(st,a,option.storageSourceId);
@@ -609,7 +695,7 @@
     for(let candidateRef=0;candidateRef<options.length;candidateRef++){
       const option=options[candidateRef],component=option.needChainScore;
       if(!component||!String(option.decisionProviderId||'').startsWith('food.'))continue;
-      const id='food:candidate:'+JSON.stringify([option.decisionProviderId,option.id,component.effect,...(component.effect==='equipmentInformation'?[option.mode]:[]),...['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId'].map(k=>option[k]??null)]);
+      const id='food:candidate:'+JSON.stringify([option.decisionProviderId,option.id,component.effect,...(component.effect==='equipmentInformation'?[option.mode]:[]),...(option.inputMode?[option.inputMode]:[]),...['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','storageAssignmentId'].map(k=>option[k]??null)]);
       nodes.push({id,candidateRef,availability:component.information?'information':'supported'});
       const alternative=[id];
       if(E.candidateFeasibilityTracing?.())E.noteCandidateFeasibility('downstreamStart',{candidateRef});
@@ -640,7 +726,7 @@
   }
   E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v5';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v6';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',traceFoodProvider('food.physicalUnloading',(st,a)=>initialGroup('food.physicalUnloading',physicalUnloadingOption(st,a,{enumerate:true}),true)),490.5);
@@ -656,8 +742,9 @@
   }),490);
   E.pantryCookingDecisionOption=pantryDecisionOptionFor;
   E.validatePantryCookingChoice=validatePantryCookingChoice;
+  E.validateLoadedCookingChoice=validateLoadedCookingChoice;
   E.stagingIngredientEligible=stagingIngredientEligible;
-  E.registerActionLabelResolver('food.cooking',(st,a)=>a.action?.kind==='cookMeal'?'料理・'+(a.action.phase==='cooking'?'持續加熱中':a.action.phase==='toPot'?'將食材放入鍋具':a.action.phase==='toStorage'?'前往收納處檢視食材':a.action.phase==='stageIngredient'?'搬運食材至指定檯面':a.action.phase==='prepareWorkspace'?'確認／清理備料檯面':a.action.phase==='returnForIngredient'?'返回收納處拿取食材':'準備料理'):null,490);
+  E.registerActionLabelResolver('food.cooking',(st,a)=>a.action?.kind==='cookMeal'?'料理・'+(a.action.phase==='cooking'?'持續加熱中':a.action.phase==='toLoadedPot'?'前往確認鍋內食材':a.action.phase==='toPot'?'將食材放入鍋具':a.action.phase==='toStorage'?'前往收納處檢視食材':a.action.phase==='stageIngredient'?'搬運食材至指定檯面':a.action.phase==='prepareWorkspace'?'確認／清理備料檯面':a.action.phase==='returnForIngredient'?'返回收納處拿取食材':'準備料理'):null,490);
   E.EMERGENCY_PREEMPTIBLE?.add('cookMeal');
   E.COOKING_VERSION=C.VERSION;
   E.COOKING_PREPARATION_VERSION='cooking-preparation-v3-known-fixed-preparation';

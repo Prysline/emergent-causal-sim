@@ -2,7 +2,8 @@
   // One deliberately bounded recipe; no generic recipe engine or second Food inventory.
   const I=window.SimIngredient,F=window.SimFood,O=window.SimObjectHandling,SP=window.SimSpatial,K=window.SimFoodCookwareEligibility;
   if(I?.VERSION!=='food-ingredient-v1'||F?.VERSION!=='food-v4-contained-meal'||!O?.objectStorageStatus||!SP?.objectPosition||K?.VERSION!=='food-cookware-eligibility-v1')throw new Error('Cooking requires Ingredient v1 and the canonical Meal F0 contract.');
-  const VERSION='food-cooking-v4-contained-output',RECIPE_ID='ingredient-A-equimass',REQUIRED_TICKS=4;
+  const VERSION='food-cooking-v5-input-event',RECIPE_ID='ingredient-A-equimass',REQUIRED_TICKS=4;
+  const INPUT_MODES=Object.freeze(['loadPot','confirmLoadedInput']);
   function onStationFootprint(station,position){
     return !!position&&station?.footprint?.some(p=>p.x===position.x&&p.y===position.y&&(p.z||0)===(position.z||0));
   }
@@ -60,9 +61,13 @@
     if(agent.action!==action||st.reservations?.['object:'+action.ingredientId]!==agent.id||st.reservations?.['object:'+action.potId]!==agent.id||st.reservations?.['furniture:'+action.stationId]!==agent.id||!window.SimSpatial?.isAtInteraction?.(st,agent,{kind:'furniture',id:action.stationId},'default'))return {completed:false,reason:'execution-not-authorized'};
     const context=eligible(st,action.ingredientId,action.stationId,{actorId:agent.id,potId:action.potId});
     if(!context||context.location!=='loaded')return {completed:false,reason:'ingredient-not-in-pot'};
-    const load=st.causes?.[action.loadEventId];
-    if(!load||load.data?.action!=='cookMeal'||load.data?.phase!=='loadPot'||load.data?.actor!==agent.id
-      ||load.data?.ingredientId!==action.ingredientId||load.data?.potId!==action.potId||load.data?.stationId!==action.stationId)return {completed:false,reason:'missing-load-provenance'};
+    // The input event must come from this very attempt and its own input mode:
+    // either the actor's actual loading or the actor's contact confirmation.
+    const input=st.causes?.[action.inputEventId]?.data;
+    if(!input||!INPUT_MODES.includes(action.inputMode)||input.action!=='cookMeal'||input.phase!==action.inputMode
+      ||input.actor!==agent.id||!Number.isInteger(action.started)||input.attemptStartedTick!==action.started
+      ||st.objects?.[action.ingredientId]?.materialCauseEventId!==action.inputEventId
+      ||input.ingredientId!==action.ingredientId||input.potId!==action.potId||input.stationId!==action.stationId)return {completed:false,reason:'missing-input-provenance'};
     if(action.potId!==context.pot.id)return {completed:false,reason:'pot-changed'};
     const {ingredient,station,pot,inputMassGrams}=context;
     const mealId='cooked:'+ingredient.id+':'+st.tick;
@@ -84,7 +89,7 @@
     // The sole material mutation happens after all executable preconditions pass.
     delete st.objects[ingredient.id];
     st.objects[mealId]=meal;
-    const eventId=emitEvent(agent.name+'將完整食材料理成餐點。','good',[action.loadEventId],{
+    const eventId=emitEvent(agent.name+'將完整食材料理成餐點。','good',[action.inputEventId],{
       actor:agent.id,action:'cookMeal',phase:'complete',recipeId:RECIPE_ID,
       stationId:station.id,potId:pot.id,ingredientId:ingredient.id,mealId,
       ingredientTypeId:ingredient.ingredient.typeId,inputMassGrams,mealMassGrams,
@@ -94,5 +99,5 @@
     meal.producedByEventId=eventId;
     return {completed:true,mealId,ingredientId:ingredient.id,eventId,inputMassGrams,mealMassGrams,processOutflowMassGrams};
   }
-  window.SimFoodCooking=Object.freeze({VERSION,RECIPE_ID,REQUIRED_TICKS,potsOnStation,acceptsIngredientType,cookwareAcceptsInputVolume,eligible,complete});
+  window.SimFoodCooking=Object.freeze({VERSION,RECIPE_ID,REQUIRED_TICKS,INPUT_MODES,potsOnStation,acceptsIngredientType,cookwareAcceptsInputVolume,eligible,complete});
 })();
