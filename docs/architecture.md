@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.95.0 — Loaded Cookware Recovery
+
+A Human whose own current contact or fresh full inspection shows exactly one compatible whole Ingredient in a visible cookware on a Cooking station may resume Cooking without emptying the pot. Remote decisions never read hidden contents; arrival re-inspects and emits `cookMeal/confirmLoadedInput`, or ends without using other contents. Each attempt heats from zero. Ingredients keep one `materialCauseEventId` reference to their latest actual material event; retained Events cover those references, so provenance survives pruning while `containedBy` stays the only location truth. Recent-food veto and batch deficit share one cookware judgement: usable stock is cooked, temporarily unavailable stock blocks a further trip, and only confirmed unusable contents stop counting. Food Cooking advances to v5 and Physical Replenishment to v6; Cooking Preparation, Ingredient, Meal, Container Knowledge and World Authoring generations are unchanged. Emptying or cleaning cookware and autonomous equipment lifecycle remain out of scope. See `docs/food-v1-f1b2-pot-loading.md`.
+
 ## 11.94.0 — Unified Sleep Disturbance v1
 
 Sleep admission, opportunity selection, execution, conflict and emergency/hard replan share a deterministic persistent disturbance evaluation; instantaneous contact/attention retains the existing RNG and attribution. Hunger/thirst use the actor's private needs; local noise is assessed only at a legal approach/occupied slot. Unknown remote noise is not zero evidence. Deferred entry is a private system outcome, not successful sleep, wake, or abort. Existing sleep recovery, carry placement/recovery, and runtime hook order remain unchanged. See [Unified Sleep Disturbance v1](unified-sleep-disturbance.md).
@@ -47,7 +51,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.94.0-unified-sleep-disturbance`。
+目前 runtime marker：`11.95.0-loaded-cookware-recovery`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

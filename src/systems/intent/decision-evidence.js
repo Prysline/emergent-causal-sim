@@ -49,7 +49,7 @@
       if(!action||action.decisionId||!thought||thought.tick!==st.tick||action.started!==st.tick||pick?.id!==action.kind)continue;
       if(pick.targetAgent&&action.targetAgent!==pick.targetAgent)continue;
       if(pick.decisionContributors?.some(c=>c.kind==='needChain')&&
-        ['ingredientId','stationId','potId','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId','observationPurpose'].some(k=>pick[k]!=null&&!sameValue(pick[k],action[k])))continue;
+        ['ingredientId','stationId','potId','inputMode','storageSourceId','sourceId','destinationId','carrierId','mode','unitLimit','autonomous','storageAssignmentId','observationPurpose'].some(k=>pick[k]!=null&&!sameValue(pick[k],action[k])))continue;
       if(pick.id==='observeArea'&&!sameValue(pick.targetTile,action.targetTile))continue;
       adoptDecisionEvidence(st,a,action,{source:{type:'initialDeliberation',tick:thought.tick,intentKind:a.activeIntent?.kind||null,providerId:pick.decisionProviderId||null,socialBidId:pick.socialBidId||null},contributors:pick.decisionContributors||[],utility:Number.isFinite(pick.score)?pick.score:null});
     }

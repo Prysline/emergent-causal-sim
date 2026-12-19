@@ -276,7 +276,7 @@ E.configureResetStateSource('core-default-world-ab-controlled', seed =>
 // outcome. The previous 36-tick probes separately exercise Deliberation.
 const Cooking = globalThis.SimFoodCooking;
 const Food = globalThis.SimFood;
-assert.equal(Cooking.VERSION, 'food-cooking-v4-contained-output');
+assert.equal(Cooking.VERSION, 'food-cooking-v5-input-event');
 const facings = ['north', 'northEast', 'east', 'southEast', 'south',
   'southWest', 'west', 'northWest'];
 for (const name of ['A', 'B']) {

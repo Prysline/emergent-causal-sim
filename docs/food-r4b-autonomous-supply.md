@@ -36,3 +36,7 @@ The query-local `fixedStorageEvidence` resolver in Cooking runtime consumes curr
 ## Fixed preparation support evidence
 
 Downstream Food proof now shares Cooking Preparation v3's own successful operation history resolver with Pantry Cooking (see `food-r4a2-pantry-access.md`). Inspection, unloading and replenishment can consume that fixed location evidence only when all their existing downstream requirements hold; current movable cookware observation, observed contents, geometry, work guards, Container Knowledge freshness and direct provider admission remain unchanged. No 2A information acquisition or continuous provision acceptance.
+
+## Shared cookware stock judgement (Physical Replenishment v6)
+
+The recent-food veto and batch deficit use one judgement of remembered food in currently observed cookware. Stock this actor can cook or eat now keeps the veto. Stock that exists but is reserved, unreachable or only partially known is `retained`: it counts as stock and rejects a trip (`supply.knownFoodRetained`) after legal storage inspection had its chance. Only own contact or a fresh full inspection proving no existing consumer makes it `unusable`, which releases that Object alone. Carrier, pantry and unknown contents keep their previous rules.

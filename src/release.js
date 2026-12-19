@@ -1,7 +1,7 @@
 (() => {
   const W=window.SimWorld;
   if(!W?.registerInitialStateInitializer)throw new Error('release.js requires world.js initial-state pipeline.');
-  const VERSION='11.94.0-unified-sleep-disturbance';
+  const VERSION='11.95.0-loaded-cookware-recovery';
 
   W.VERSION=VERSION;
   W.registerInitialStateInitializer('release.version',(st)=>{

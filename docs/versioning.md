@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.95.0 — Loaded Cookware Recovery
+
+A Human whose own current contact or fresh full inspection shows exactly one compatible whole Ingredient in a visible cookware on a Cooking station may resume Cooking without emptying the pot. Remote decisions never read hidden contents; arrival re-inspects and emits `cookMeal/confirmLoadedInput`, or ends without using other contents. Each attempt heats from zero. Ingredients keep one `materialCauseEventId` reference to their latest actual material event; retained Events cover those references, so provenance survives pruning while `containedBy` stays the only location truth. Recent-food veto and batch deficit share one cookware judgement: usable stock is cooked, temporarily unavailable stock blocks a further trip, and only confirmed unusable contents stop counting. Food Cooking advances to v5 and Physical Replenishment to v6; Cooking Preparation, Ingredient, Meal, Container Knowledge and World Authoring generations are unchanged. Emptying or cleaning cookware and autonomous equipment lifecycle remain out of scope. See `docs/food-v1-f1b2-pot-loading.md`.
+
 ## 11.94.0 — Unified Sleep Disturbance v1
 
 Sleep admission, opportunity selection, execution, conflict and emergency/hard replan share a deterministic persistent disturbance evaluation; instantaneous contact/attention retains the existing RNG and attribution. Hunger/thirst use the actor's private needs; local noise is assessed only at a legal approach/occupied slot. Unknown remote noise is not zero evidence. Deferred entry is a private system outcome, not successful sleep, wake, or abort. Existing sleep recovery, carry placement/recovery, and runtime hook order remain unchanged. See [Unified Sleep Disturbance v1](unified-sleep-disturbance.md).
@@ -45,7 +49,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.94.0-unified-sleep-disturbance`。
+目前 overall runtime marker：`11.95.0-loaded-cookware-recovery`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
@@ -148,7 +152,7 @@ Current relevant markers：
 - Food Meal / Serving：`food-v4-contained-meal`
 - Food Ingredient：`food-ingredient-v1`
 - Furniture Catalog：`furniture-definitions-v15-storage-volume`
-- Food Cooking：`food-cooking-v4-contained-output`
+- Food Cooking：`food-cooking-v5-input-event`
 - Food Cookware Eligibility：`food-cookware-eligibility-v1`
 
 ## Current release impact
