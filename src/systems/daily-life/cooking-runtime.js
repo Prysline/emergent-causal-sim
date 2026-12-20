@@ -423,6 +423,9 @@
     }
     return judged;
   }
+  // Whole Ingredients one autonomous trip restocks to (approved 2026-12-20). A fixed
+  // calibration: not a household forecast, and never compared with live stock.
+  const SUPPLY_TARGET_UNITS=6;
   function physicalReplenishmentOption(st,a,priorOptions=null,{enumerate=false}={}){
     const K=window.SimContainerKnowledge,I=window.SimIngredient,S=window.SimObjectStorageVolume;
     if(a?.kind!=='human'||a.offMap||a.held)return rejectFoodCandidate('supply.actorOrHandsUnavailable');
@@ -473,10 +476,10 @@
       if(!exit||!SP.exitStructurallyAvailable(st,exit)){noteFoodCandidateRejection('supply.exitUnavailable');continue;}
       const exitCost=SP.traversalCost(st,a,exit.access);
       if(!Number.isFinite(exitCost)){noteFoodCandidateRejection('supply.exitRouteUnavailable');continue;}
-      // The current Cooking consumer requires one whole Ingredient per batch.
+      // Restock towards the target using only this actor's own recent memory.
       const knownUnits=records.reduce((sum,x)=>sum+x.recentItems.filter(item=>item.ingredientTypeId===source.ingredientTypeId&&blockedFood.get(item.objectId)!=='unusable').length,0);
-      const unitLimit=Math.max(0,1-knownUnits);
-      if(unitLimit===0){noteFoodCandidateRejection('supply.noBatchDeficit');continue;}
+      const shortfall=Math.max(0,SUPPLY_TARGET_UNITS-knownUnits);
+      if(shortfall===0){noteFoodCandidateRejection('supply.noBatchDeficit');continue;}
       const sample=I.createIngredientObject({id:'replenishment-sample',typeId:source.ingredientTypeId,containedBy:'sample'});
       const unitVolume=S.physicalVolumeCubicMeters(sample);
       for(const carrier of Object.values(st.objects||{})){
@@ -485,7 +488,9 @@
         if(!target){noteFoodCandidateRejection('supply.carrierNotKnownReachable',{targetId:carrier.id});continue;}
         const memory=K.readContainer(st,a,carrier.id),capacity=S.storageOf(carrier).capacityCubicMeters;
         const knownVolume=memory?.fresh?memory.items.reduce((sum,item)=>sum+item.volumeCubicMeters,0):0;
-        if(capacity-knownVolume+1e-12<unitVolume*unitLimit){noteFoodCandidateRejection('supply.observedCapacityInsufficient',{targetId:carrier.id,observedCapacity:memory?.fresh===true,observedTick:memory?.observedTick??null});continue;}
+        // A smaller carrier brings back fewer units; it is rejected only when not even one fits.
+        const unitLimit=Math.min(shortfall,Math.floor((capacity-knownVolume+1e-12)/unitVolume));
+        if(unitLimit<1){noteFoodCandidateRejection('supply.observedCapacityInsufficient',{targetId:carrier.id,observedCapacity:memory?.fresh===true,observedTick:memory?.observedTick??null});continue;}
         const hands=O.handlingForObject(carrier).handsRequired;
         const cost=target.cost+exitCost,localBase=.85*h,scoreCost=Math.min(18,cost*1.2)+n.fatigue*.18+n.sleepNeed*.12+Math.max(0,hands-1)*4,score=Math.max(0,localBase-Math.min(18,cost*1.2)-n.fatigue*.18-n.sleepNeed*.12-Math.max(0,hands-1)*4);
         if(score<=0){noteFoodCandidateRejection('supply.nonpositiveScore');if(!enumerate)continue;}
@@ -497,7 +502,7 @@
             {kind:'observation',key:'knownOffMapSource',role:'evidence',sourceId,ingredientTypeId:source.ingredientTypeId},
             {kind:'observation',key:'carrierAvailability',role:'evidence',objectId:carrier.id,observedTick:st.tick,handsRequired:hands,capacityKnown:!!memory?.fresh},
             {kind:'spatial',key:'replenishmentTraversalCost',value:cost,role:'cost'},
-            {kind:'goal',key:'ingredientBatchShortfall',value:unitLimit,role:'targetSelection'}]});
+            {kind:'goal',key:'ingredientStockShortfall',value:unitLimit,role:'targetSelection'}]});
       }
     }
     options.sort((x,y)=>y.score-x.score||x.sourceId.localeCompare(y.sourceId)||x.carrierId.localeCompare(y.carrierId));
@@ -733,7 +738,7 @@
   }
   E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v7';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v8';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',traceFoodProvider('food.physicalUnloading',(st,a)=>initialGroup('food.physicalUnloading',physicalUnloadingOption(st,a,{enumerate:true}),true)),490.5);

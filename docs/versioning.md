@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.97.0 — Food Supply Quantity
+
+An autonomous physical supply trip now restocks towards six whole Ingredients instead of one. The quantity is six minus the units in the actor's own recent memory, limited by the carrier's known free volume; a smaller carrier brings fewer units and is rejected only when not even one fits. Live home stock and live source stock are never read. When to leave, needs limits, pickup inspection, acquisition, return, unloading and causal records are unchanged: an exhausted source, a needs limit or actual volume still ends acquisition early with the units already obtained. Explicit physical supply and legacy Resource supply are unaffected. Physical Replenishment advances to v8; other generations are unchanged. Source recovery, household-size targets and multi-unit Cooking batches remain out of scope. See `docs/food-r4b-autonomous-supply.md`.
+
 ## 11.96.0 — Container Inspection Lifecycle
 
 `inspectContainer` now always ends. Admission records an absolute deadline and, for movable containers, the observed support and position. Another resident's reservation, pickup, relocation or removal ends the attempt as invalidated without tracking the new place; storage Furniture keeps its existing reservation behaviour. Six consecutive ticks without movement, posture transition or slot egress, a missed deadline, or a failed inspection at contact leave one Agent-private retry record, which closes the same opportunity for 32 ticks in inspection candidates and the Builder only. Current sight of the container elsewhere, newer own evidence about it, or newly reached legal contact reopens it. Inspection still takes no reservation and never infers an empty container from failure. Carrier pickup, supply and unloading are unaffected. Physical Replenishment advances to v7; other generations are unchanged. Autonomous cookware inspection (2A) remains out of scope. See `docs/food-current-equipment-observation.md`.
@@ -53,7 +57,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.96.0-container-inspection-lifecycle`。
+目前 overall runtime marker：`11.97.0-food-supply-quantity`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 

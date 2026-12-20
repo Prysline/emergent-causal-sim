@@ -272,7 +272,7 @@ for(const change of ['removed','replaced']){ // R1: remote change is discovered 
     const mixed=book();mixed.containedBy=POT;delete mixed.position;delete mixed.supportId;mixed.physicalVolumeCubicMeters=.0001;
     const st=reset({probe:loaded(),bookA:mixed}),a=st.agents.zhen;st.agents.zhou.offMap=true;
     inspectPot(st,a);assert.equal(option(st,a),null);shortage(st,a);
-    const can=()=>supply(st,a)?.some(x=>x.id==='externalSupply'&&x.unitLimit===1);
+    const can=()=>supply(st,a)?.some(x=>x.id==='externalSupply'&&x.unitLimit===6);
     assert.ok(at(st,a,can),'confirmed unusable contents no longer block a legal trip');
     const record=a.containerObservations.find(x=>x.containerId===POT),event=record.sourceEventId,tick=record.observedTick;
     Object.assign(record,{observedTick:null,sourceEventId:null});assert.equal(can()??false,false,'partial evidence keeps blocking');
