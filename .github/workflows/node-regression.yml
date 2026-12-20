@@ -96,6 +96,7 @@ jobs:
       - run: node tests/food-r4b-autonomous-supply.mjs
       - run: node tests/food-r4b3-autonomous-unloading.mjs
       - run: node tests/food-loaded-cookware-recovery.mjs
+      - run: node tests/food-container-inspection-lifecycle.mjs
       - run: node tests/interaction-geometry.mjs
       - run: node tests/contact-slot-corner-8-direction.mjs
       - run: node tests/interaction-position-batching.mjs

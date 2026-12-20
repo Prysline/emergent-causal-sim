@@ -867,6 +867,34 @@
     settleObservation(a,p,purpose.observed(state,a)?'observed':'notObserved',[turnEventId]);
   }
 
+  // Container inspection shares the observation bounds and the Agent-private
+  // failure list. It reads contents only, so it never reserves its target.
+  const CONTAINER_INSPECTION_PURPOSE='containerInspection';
+  function inspectionPlacement(st,target){
+    if(target.kind!=='object')return {supportId:null,targetPosition:null};
+    const object=st.objects[target.id],position=SP.objectPosition(st,target.id);
+    return {supportId:object.supportId||object.containedBy||null,targetPosition:position?{x:position.x,y:position.y,z:position.z??0}:null};
+  }
+  function sameInspectionPlacement(x,y){
+    const p=x.targetPosition,q=y.targetPosition;
+    return x.supportId===y.supportId&&(!p||!q?p===q:p.x===q.x&&p.y===q.y&&p.z===q.z);
+  }
+  // `target` must come from containerInspectionTarget: its current sight or contact
+  // is what makes a changed placement the actor's own evidence, not a hidden change.
+  function containerInspectionRetryAllowed(st,a,target){
+    const prior=(a.observationFailures||[]).find(x=>x.purpose===CONTAINER_INSPECTION_PURPOSE&&x.sourceId===target.id);
+    if(!prior||st.tick>=prior.endedTick+OBSERVATION_RETRY_TICKS||!sameInspectionPlacement(prior,inspectionPlacement(st,target)))return true;
+    const own=a.containerObservations?.find(x=>x.containerId===target.id);
+    if(own&&Math.max(own.observedTick??-1,own.lastChangedTick??-1)>prior.endedTick)return true;
+    // Contact is new evidence only when the failed attempt never reached it.
+    return !prior.atContact&&SP.isAtInteraction(st,a,{kind:target.kind,id:target.id},target.kind==='object'?'pickup':'default');
+  }
+  function recordInspectionFailure(a,p,atContact=false){
+    a.observationFailures=(a.observationFailures||[]).filter(x=>state.tick<x.endedTick+OBSERVATION_RETRY_TICKS&&!(x.purpose===CONTAINER_INSPECTION_PURPOSE&&x.sourceId===p.sourceId));
+    a.observationFailures.push({purpose:CONTAINER_INSPECTION_PURPOSE,mode:'container',sourceId:p.sourceId,
+      supportId:p.supportId,targetPosition:p.targetPosition?{...p.targetPosition}:null,atContact,endedTick:state.tick});
+  }
+
   function buildAction(a,choice){
     if(!a||!choice?.id)return null;
     const base={kind:choice.id,phase:'start',started:state.tick,wait:0};let action=null;
@@ -884,7 +912,8 @@
       case'observeArea':action=buildObservationAction(a,choice,base);break;
       case'inspectContainer':{
         const target=window.SimEngine.containerInspectionTarget?.(state,a,choice.sourceId);
-        if(target&&choice.observedTick===state.tick)action={...base,phase:'approach',sourceId:target.id,containerKind:target.kind};
+        if(target&&choice.observedTick===state.tick&&containerInspectionRetryAllowed(state,a,target))action={...base,phase:'approach',sourceId:target.id,containerKind:target.kind,
+          ...inspectionPlacement(state,target),deadline:state.tick+Math.max(12,Math.ceil(target.cost*3)+MAX_INTERACTION_WAIT)};
         break;
       }
       case'transferContainedObjects':{
@@ -2013,11 +2042,21 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   function stepInspectContainer(a,p){
     const target=SP.objectContainerTarget(state,p.sourceId);
     if(!target||target.kind!==p.containerKind||target.entity.objectContainment!==true||a.offMap||a.held
-      ||(target.kind==='object'&&holderOf(target.id))){
+      ||(target.kind==='object'&&(holderOf(target.id)||![null,a.id].includes(state.reservations['object:'+target.id]||null)
+        ||!sameInspectionPlacement(p,inspectionPlacement(state,target))))){
       abortAction(a,'檢視目標或接觸條件失效',{dropHeld:false});return;
     }
-    if(!moveToInteraction(a,{kind:target.kind,id:target.id},'前往檢視容器',target.kind==='object'?'pickup':'default'))return;
-    if(!inspectAndRemember(a,target.id)){abortAction(a,'無法合法檢視容器',{dropHeld:false});return;}
+    if(state.tick>p.deadline){recordInspectionFailure(a,p);abortAction(a,'前往檢視容器逾時',{dropHeld:false});return;}
+    const before=SP.nodeForAgent(state,a),posture=a.posture?.kind,slotId=a.posture?.slotId,wait=p.wait;
+    if(!moveToInteraction(a,{kind:target.kind,id:target.id},'前往檢視容器',target.kind==='object'?'pickup':'default')){
+      if(a.action!==p){if(p.wait>=MAX_INTERACTION_WAIT)recordInspectionFailure(a,p);return;}
+      // moveToInteraction clears wait whenever a goal exists, even if no step was taken.
+      const stalled=a.locomotion?.phase==='idle'&&posture===a.posture?.kind&&slotId===a.posture?.slotId&&SP.nodeSame(state,before,SP.nodeForAgent(state,a));
+      p.wait=stalled?wait+1:0;
+      if(p.wait>=MAX_INTERACTION_WAIT){recordInspectionFailure(a,p);abortAction(a,'前往檢視容器持續沒有進展',{dropHeld:false});}
+      return;
+    }
+    if(!inspectAndRemember(a,target.id)){recordInspectionFailure(a,p,true);abortAction(a,'無法合法檢視容器',{dropHeld:false});return;}
     finishAction(a,{dropHeld:false});
   }
   function stepAction(a){const p=a.action;if(!p)return;if(recoverPostPickupPosture(a,p))return;if(locomotionRuntime())clearLocomotionState(a);switch(p.kind){case'eat':stepEat(a,p);break;case'drinkWater':case'drinkAlcohol':stepDrink(a,p);break;case'rest':stepRest(a,p);break;case'sleep':stepSleep(a,p);break;case'talk':case'petAnimal':case'seekHuman':stepSocial(a,p);break;case'carryAgent':stepCarryAgent(a,p);break;case'restockContainer':stepRestock(a,p);break;case'cleanFloor':stepClean(a,p);break;case'groom':stepGroom(a,p);break;case'read':stepRead(a,p);break;case'cookMeal':stepCookMeal(a,p);break;case'putAwayObject':stepPutAwayObject(a,p);break;case'observeArea':stepObservation(a,p);break;case'inspectContainer':stepInspectContainer(a,p);break;case'transferContainedObjects':stepTransferContainedObjects(a,p);break;case'wander':stepWander(a,p);break;case'externalSupply':stepExternalSupply(a,p);break;default:finishAction(a);}}
@@ -2033,5 +2072,5 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
   function supplyStatus(){const worker=activeSupplyActor();return {stock:foodStock(),trigger:state.supply.trigger,workerId:worker?.id||null,workerName:worker?.name||null,trips:state.supply.trips,totalProduced:state.supply.totalProduced};}
   function reset(seed=DEFAULT_SEED){eventSeq=0;const normalizedSeed=normalizeSeed(seed);state=resetStateSource.createState(normalizedSeed);addEvent(`${VERSION} 初始化：活動疲勞、睡眠需求、物種節律、睡眠中互動刺激、物流容器與 Interaction Geometry 使用單一 core state。`,'system',[],{seed:state.seed});return state;}
 
-  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,OBSERVATION_ACQUISITION_VERSION,OBSERVATION_RETRY_TICKS,registerObservationPurpose,hasObservationPurpose:id=>observationPurposes.has(id),observationRetryAllowed,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,SLEEP_DISTURBANCE_VERSION,evaluateSleepDisturbance,sleepBodyEligibility,assessSleepOpportunity,sleepOpportunityTargets,assessSleepAdmission,deferSleepEntry,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerNeedDrivenIntentChainProvider,evaluateNeedDrivenIntentChain,needDrivenIntentCandidateScore,applyNeedDrivenIntentChains,NEED_CHAIN_LIMITS,setCandidateFeasibilityDiagnosticSink,candidateFeasibilityTracing,noteCandidateFeasibility,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
+  window.SimEngine={VERSION,WORKSPACE_CLEARING_VERSION,OBSERVATION_ACQUISITION_VERSION,OBSERVATION_RETRY_TICKS,registerObservationPurpose,hasObservationPurpose:id=>observationPurposes.has(id),observationRetryAllowed,CONTAINER_INSPECTION_PURPOSE,containerInspectionRetryAllowed,RESOURCE_TYPES,ZH,DATA_ZH,PREVIEW_MODE:false,PREVIEW_FINGERPRINT:null,CARRY_RECOVERY_RETRY_TICKS,configureResetStateSource,currentResetStateSource,clamp,rand,getState:()=>state,takeContainedObject,containHeldObject,inspectContainedObjects,transferContainedObject,reset,tick,timeStr,addEvent,registerEventCreatedListener,listEventCreatedListeners,addNoise,resourceName,resourceIcon,contentSummary,endpointName,amountAt,capacityLeft,transferResource,resourceLoad,containerLoad,effectiveCarryLoad,movementExertion,actorCanTransfer,coordination,applyExertion,restRecoveryInfo,sleepRecoveryInfo,sleepProfile,SLEEP_DISTURBANCE_VERSION,evaluateSleepDisturbance,sleepBodyEligibility,assessSleepOpportunity,sleepOpportunityTargets,assessSleepAdmission,deferSleepEntry,circadianPatternName,circadianSleepBias,sleepPropensity,naturalWakeDrive,isSleeping,observeAgentContext,attentionStimulusData,performAttentionInteraction,interactionWakeChance,tryWakeFromInteraction,foodStock,supplyStatus,actionLabel,phaseLabel,getEntity,causeTree,tileEndpointId,positionRef,reservationOwner,holderOf,buildAction,physicalSupplyNeedsTooHigh,baseUtilityForAction,localCleanFloorOpportunity,speciesProfile,isAnimalAgent,canPetAnimal,nearestPettableAnimal,canSatisfyHunger,canDrinkResource,decisionContributorsForAction,registerDecisionOptionProvider,listDecisionOptionProviders,registerNeedDrivenIntentChainProvider,evaluateNeedDrivenIntentChain,needDrivenIntentCandidateScore,applyNeedDrivenIntentChains,NEED_CHAIN_LIMITS,setCandidateFeasibilityDiagnosticSink,candidateFeasibilityTracing,noteCandidateFeasibility,registerActionLabelResolver,listActionLabelResolvers,CORE_ADD_EVENT:addEvent,CORE_ACTION_LABEL:actionLabel};
 })();
