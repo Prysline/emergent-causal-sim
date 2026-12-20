@@ -177,7 +177,7 @@ function unseenPantry(st,a){
   const observed=inspectNormally(st,a);
   const choice=E.physicalReplenishmentOption(st,a);
   assert.equal(choice?.id,'externalSupply','actual private shortage supports normal replenishment');
-  assert.equal(choice.unitLimit,1);
+  assert.equal(choice.unitLimit,6);
   // Actual provider enumeration, not fabricated score inputs: at low positive
   // Hunger the same lawful source/carrier may be below the local score cutoff.
   const savedHunger=a.needs.hunger;
@@ -213,7 +213,7 @@ function unseenPantry(st,a){
   const evidence=E.currentDecisionEvidence(a);
   assert.equal(evidence?.action.mode,'physicalIngredient');
   assert.equal(evidence.action.carrierId,a.action.carrierId);
-  assert.equal(evidence.action.unitLimit,1);
+  assert.equal(evidence.action.unitLimit,6);
   assert.ok(evidence.contributors.some(c=>c.key==='containerFoodShortage'&&c.sourceEventId===observed.sourceEventId));
   assert.ok(!evidence.contributors.some(c=>c.key==='supplyLow'));
   assert.ok(!st.objects.potA,'isolated logistics fixture has no cookware');
@@ -222,10 +222,10 @@ function unseenPantry(st,a){
   const supplyIntent=a.activeIntent.id;
   until(()=>events(st,'physicalIngredientSupplyReturn').some(e=>e.data.actor===a.id),'autonomous acquisition and return');
   const result=events(st,'physicalIngredientSupplyReturn').find(e=>e.data.actor===a.id);
-  assert.equal(result.data.ingredientIds.length,1);
+  assert.equal(result.data.ingredientIds.length,2);
   const item=st.objects[result.data.ingredientIds[0]];
   assert.equal(item.containedBy,result.data.carrier);
-  assert.equal(source.availableUnits,1);
+  assert.equal(source.availableUnits,0);
   assert.ok(ancestors(st,result.id).has(observed.sourceEventId),'causal inspection → exit → acquisition → return');
   assert.equal(a.offMap,false);assert.equal(a.held,result.data.carrier);
   assert.equal(a.action?.kind,'transferContainedObjects');
@@ -254,7 +254,7 @@ for(const initialHunger of [65,100]){
     a.needs.hunger=hunger;
     const before=JSON.stringify(st),choice=E.physicalReplenishmentOption(st,a);
     assert.equal(choice?.id,'externalSupply','known shortage remains eligible at Hunger '+hunger);
-    assert.equal(choice.unitLimit,1);
+    assert.equal(choice.unitLimit,6);
     assert.equal(E.buildAction(a,choice)?.autonomous,true);
     assert.equal(JSON.stringify(st),before,'high-Hunger provider/builder are pure');
   }
@@ -285,8 +285,8 @@ for(const initialHunger of [65,100]){
   until(()=>item.containedBy===PANTRY,'high Hunger must not veto real unload');
   const transfer=events(st,'objectContainerTransfer').find(e=>e.data.objectId===item.id);
   assert.ok(transfer&&ancestors(st,transfer.id).has(returned.id));
-  assert.equal(source.availableUnits,1);
-  assert.equal(events(st,'physicalIngredientAcquired').length,1);
+  assert.equal(source.availableUnits,0);
+  assert.equal(events(st,'physicalIngredientAcquired').length,2);
   assert.deepEqual(st.agents.zhou.containerObservations,[]);
   assert.equal(st.supply.totalProduced,0);
   assert.deepEqual(V.validateState(st).issues,[]);
