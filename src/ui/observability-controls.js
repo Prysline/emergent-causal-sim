@@ -4,7 +4,7 @@
   if(!UI?.registerStartupExtension)throw new Error('UI observability requires UI startup lifecycle.');
 
   const VERSION='11.48.0-debug-replay-p1';
-  const SIMULATION_MINUTES_PER_TICK=2;
+  const SIMULATION_MINUTES_PER_TICK=W.TIME.MINUTES_PER_TICK;
   const RESPONSE_ACTIONS=new Set(['acceptTalk','briefTalkReply','declineTalk']);
   const NEED_SHORT={hunger:'餓',thirst:'渴',fatigue:'累',sleepNeed:'睡',social:'社'};
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));

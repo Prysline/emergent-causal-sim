@@ -6,7 +6,7 @@
   const MAX_DELTA=W.MEMORY_DELIBERATION_MAX_DELTA||18;
   const ACCESS_COST_WEIGHT=W.MEMORY_TARGET_ACCESS_COST_WEIGHT||2;
   const ACCESS_COST_CAP=W.MEMORY_TARGET_ACCESS_COST_CAP||12;
-  const RECENCY_HALF_LIFE=E.MEMORY_RECENCY_HALF_LIFE||W.MEMORY_RECENCY_HALF_LIFE||32;
+  const RECENCY_HALF_LIFE=E.MEMORY_RECENCY_HALF_LIFE||W.MEMORY_RECENCY_HALF_LIFE;
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
   const round=(v,d=3)=>{const p=10**d;return Math.round(v*p)/p;};
   const SUPPORTED_INTENTS=new Set(['socialize','interactWithAnimal','seekSocialContact']);

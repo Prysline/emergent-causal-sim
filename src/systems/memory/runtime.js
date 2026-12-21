@@ -5,7 +5,7 @@
   const EPISODIC_OBSERVATION_RANGE=W.EPISODIC_OBSERVATION_RANGE||4;
   const NON_EPISODIC_ACTIONS=new Set(['wait','abort','restReroute','intentReconsider','socialWaitEnded','catRequestExpired']);
   const deferredCoreEvents=[];
-  const USAGE_HABIT_GAIN=Object.freeze({sleep:.30}),USAGE_HABIT_HALF_LIFE=Object.freeze({sleep:720});
+  const USAGE_HABIT_GAIN=Object.freeze({sleep:.30}),USAGE_HABIT_HALF_LIFE=Object.freeze({sleep:W.TIME.ticksFromReference(720)});
   const usageHabitKey=(activity,target)=>`${activity}|${target?.kind||'unknown'}:${target?.id||''}`;
   function effectiveUsageHabitStrength(st,a,activity,target){
     const h=a?.usageHabits?.[usageHabitKey(activity,target)];if(!h)return 0;

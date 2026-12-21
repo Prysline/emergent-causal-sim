@@ -22,7 +22,7 @@ The final target tick uses the existing single-step presentation path so the map
 
 ## Simulation-time conversion
 
-The current simulation clock advances by the existing canonical two-minute tick quantum. Debug Replay only projects that rule into input validation; it does not own a separate clock.
+The current simulation clock advances by the canonical tick quantum owned by `SimWorld.TIME.MINUTES_PER_TICK` (currently two minutes). Debug Replay only projects that rule into input validation; it does not own a separate clock.
 
 A simulation-time request must be exactly reachable from the current canonical `day / minute` on that tick lattice. If it is not exactly reachable, the request is rejected. P1 never rounds forward or backward.
 

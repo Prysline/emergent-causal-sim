@@ -4,14 +4,24 @@
   const WORLD_SCHEMA_VERSION='11.10-sleep-social-stimulus';
   const WIDTH=A.DEFAULT_WORLD_AUTHORING.map.width,HEIGHT=A.DEFAULT_WORLD_AUTHORING.map.height;
   const SUPPLY_TRIGGER=70;
+  // Canonical clock. Time-based rates and durations are authored per reference tick
+  // and converted here, so a different tick length keeps the same per-hour behavior.
+  // Per-Action effects and Action durations are not time-based and stay unconverted.
+  const REFERENCE_MINUTES_PER_TICK=2,MINUTES_PER_TICK=2,MINUTES_PER_DAY=1440;
+  const TIME=Object.freeze({
+    REFERENCE_MINUTES_PER_TICK,MINUTES_PER_TICK,MINUTES_PER_DAY,TICKS_PER_DAY:MINUTES_PER_DAY/MINUTES_PER_TICK,
+    ratePerTick:valuePerReferenceTick=>valuePerReferenceTick*MINUTES_PER_TICK/REFERENCE_MINUTES_PER_TICK,
+    ticksFromReference:referenceTicks=>Math.round(referenceTicks*REFERENCE_MINUTES_PER_TICK/MINUTES_PER_TICK),
+    retentionPerTick:retentionPerReferenceTick=>Math.pow(retentionPerReferenceTick,MINUTES_PER_TICK/REFERENCE_MINUTES_PER_TICK)
+  });
   const RESOURCE_TYPES={
     food:{id:'food',name:'食物',icon:'🍲',phase:'solid',edible:true,hungerRelief:[18,30],evaporation:0,loadPerUnit:.035},
     water:{id:'water',name:'水',icon:'💧',phase:'liquid',drinkable:true,thirstRelief:[18,31],evaporation:.07,loadPerUnit:.025},
     alcohol:{id:'alcohol',name:'酒',icon:'🍺',phase:'liquid',drinkable:true,thirstRelief:[8,17],intoxicationFactor:1.35,evaporation:.11,loadPerUnit:.025}
   };
   const SPECIES_PROFILES={
-    human:{socialClass:'person',circadianPattern:'diurnal',sleepNeedGainPerTick:.17,sleepNeedRecoveryPerTick:.24,minSleepTicks:10,maxSleepTicks:330,minimumSleepNeed:28,sleepOpportunityThreshold:55,naturalWakeSleepNeed:22,noiseWakeThreshold:30},
-    cat:{socialClass:'animal',interactionAffordances:{pet:true},circadianPattern:'crepuscular',sleepNeedGainPerTick:.20,sleepNeedRecoveryPerTick:.32,minSleepTicks:6,maxSleepTicks:180,minimumSleepNeed:24,sleepOpportunityThreshold:52,naturalWakeSleepNeed:26,noiseWakeThreshold:26}
+    human:{socialClass:'person',circadianPattern:'diurnal',sleepNeedGainPerTick:TIME.ratePerTick(.17),sleepNeedRecoveryPerTick:TIME.ratePerTick(.24),minSleepTicks:TIME.ticksFromReference(10),maxSleepTicks:TIME.ticksFromReference(330),minimumSleepNeed:28,sleepOpportunityThreshold:55,naturalWakeSleepNeed:22,noiseWakeThreshold:30},
+    cat:{socialClass:'animal',interactionAffordances:{pet:true},circadianPattern:'crepuscular',sleepNeedGainPerTick:TIME.ratePerTick(.20),sleepNeedRecoveryPerTick:TIME.ratePerTick(.32),minSleepTicks:TIME.ticksFromReference(6),maxSleepTicks:TIME.ticksFromReference(180),minimumSleepNeed:24,sleepOpportunityThreshold:52,naturalWakeSleepNeed:26,noiseWakeThreshold:26}
   };
   const ZH={
     hunger:'飢餓',thirst:'口渴',fatigue:'疲勞',sleepNeed:'睡眠需求',social:'社交需求',comfort:'舒適',safety:'安全感',groomingNeed:'理毛需求',
@@ -85,7 +95,7 @@
   }
 
   window.SimWorld={
-    WORLD_SCHEMA_VERSION,AGENT_FACING_DIRECTIONS:A.AGENT_FACING_DIRECTIONS,WIDTH,HEIGHT,RESOURCE_TYPES,SPECIES_PROFILES,ZH,DATA_ZH,createInitialState,createInitialStateFromAuthoring,
+    WORLD_SCHEMA_VERSION,TIME,AGENT_FACING_DIRECTIONS:A.AGENT_FACING_DIRECTIONS,WIDTH,HEIGHT,RESOURCE_TYPES,SPECIES_PROFILES,ZH,DATA_ZH,createInitialState,createInitialStateFromAuthoring,
     INITIAL_STATE_PIPELINE_VERSION:'initial-state-pipeline-2',INITIAL_STATE_PHASES,
     registerInitialStateInitializer,registerInitialStateFinalizer,runInitialStateInitializers,listInitialStateInitializers,
     currentInitialStateManifest,assertInitialStateManifest,finalizeInitialStateRegistry,
