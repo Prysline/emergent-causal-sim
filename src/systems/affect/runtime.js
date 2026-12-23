@@ -1,7 +1,7 @@
 (() => {
   const E=window.SimEngine,W=window.SimWorld;if(!E||!W?.AFFECT_SCHEMA_VERSION||!E.APPRAISAL_SCHEMA_VERSION)return;
   const VERSION=W.AFFECT_SCHEMA_VERSION||'11.35.0-affect-responder-bias';
-  const DECAY=W.AFFECT_DECAY||{valence:.90,activation:.82,frustration:.86};
+  const DECAY=W.AFFECT_DECAY;
   const EPSILON=W.AFFECT_EPSILON??.005;
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
   const round=v=>Math.round(v*1000)/1000;

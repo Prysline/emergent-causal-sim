@@ -7,7 +7,7 @@
   const CONTEXT_KIND='daily-time-bucket';
   const TIME_BUCKETS=Object.freeze(['night','morning','daytime','evening']);
   const LEARNED_HABIT_GAIN=.20;
-  const LEARNED_HABIT_HALF_LIFE_TICKS=5040;
+  const LEARNED_HABIT_HALF_LIFE_TICKS=W.TIME.ticksFromReference(5040);
   const LEARNED_HABIT_MAX_DECISION_DELTA=10;
   const SUMMARY_FIELDS=Object.freeze(['activityKind','context','strength','experienceCount','lastExperienceTick','lastSourceMemoryId']);
 

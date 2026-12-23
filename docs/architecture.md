@@ -116,6 +116,13 @@ Current Food F0：`src/food-contract.js` 是 `SimFood` 的單一 canonical Food 
 - Agent-private cognition / memory / affect / relationship 不直接改寫另一 Agent 的 private state。
 - `state.agentCarries` 與 generic physical-Object `Agent.held` 分離；Agent carry 不塞進 held Object relation，action / intent / observation / memory / relationship 不互相充當 mirror state。
 
+## Canonical clock
+
+- `SimWorld.TIME` 是 tick 長度的唯一 owner：`MINUTES_PER_TICK`、`MINUTES_PER_DAY`、`TICKS_PER_DAY`。Engine 每 tick 以 `MINUTES_PER_TICK` 推進 `state.minute`，Debug Replay 也從這裡讀取。
+- 隨時間變化的數值以 reference tick（`REFERENCE_MINUTES_PER_TICK`，2 分鐘）撰寫，再由 `TIME.ratePerTick`、`TIME.ticksFromReference`、`TIME.retentionPerTick` 換算：Need drift、休息與睡眠恢復、睡眠長度、休息時限、Stimulation baseline、Affect decay、Memory / Learned Habit / Usage Habit 期限、容器知識新鮮期。
+- 每次 Action 的效果與 Action 自身耗時（走路、進食、料理、補給、等待、逾時）不屬於時間換算，維持以 Action 或 tick 計。
+- 目前 `MINUTES_PER_TICK` 等於 reference，換算結果與舊的寫死數值完全相同。
+
 ## Furniture Passage Yielding
 
 Passage Yielding 是 navigation / Action execution recovery，不是新的 Need / high-level Intent，也不是 generic Furniture relocation。

@@ -2,7 +2,7 @@
   const E=window.SimEngine,W=window.SimWorld;if(!E||!W?.MEMORY_RETENTION_SCHEMA_VERSION||!E.APPRAISAL_SCHEMA_VERSION)return;
   const VERSION=W.MEMORY_RETENTION_SCHEMA_VERSION||'11.13.3-memory-salience-pruning';
   const WEIGHTS=W.MEMORY_SALIENCE_WEIGHTS||{relevance:.50,affectImpact:.25,recurrence:.15,recency:.10};
-  const RECENCY_HALF_LIFE=W.MEMORY_RECENCY_HALF_LIFE||32;
+  const RECENCY_HALF_LIFE=W.MEMORY_RECENCY_HALF_LIFE;
   const RECURRENCE_RELEVANCE_MIN=W.MEMORY_RECURRENCE_RELEVANCE_MIN??.45;
   const RECURRENCE_FULL_COUNT=W.MEMORY_RECURRENCE_FULL_COUNT||3;
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));

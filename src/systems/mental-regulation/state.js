@@ -5,7 +5,7 @@
   const VERSION='mental-regulation-v4';
   const NEED_KEYS=Object.freeze(['stimulation','relaxation']);
   const DEFAULT_NEEDS=Object.freeze({stimulation:0,relaxation:0});
-  const AWAKE_STIMULATION_BASELINE_GAIN=.08;
+  const AWAKE_STIMULATION_BASELINE_GAIN=W.TIME.ratePerTick(.08);
   const ACTIVITY_PROFILES=Object.freeze({
     wander:Object.freeze({stimulationProvision:1.4,mentalLoad:.12,relaxationProvision:.5}),
     read:Object.freeze({stimulationProvision:1.8,mentalLoad:.35,relaxationProvision:.65})

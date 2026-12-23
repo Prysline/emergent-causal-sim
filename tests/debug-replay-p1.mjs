@@ -5,8 +5,9 @@ const ui=fs.readFileSync(new URL('../src/ui/observability-controls.js',import.me
 const engine=fs.readFileSync(new URL('../src/engine.js',import.meta.url),'utf8');
 
 assert.match(ui,/const VERSION='11\.48\.0-debug-replay-p1'/,'Debug Replay P1 must have an explicit UI observability generation marker');
-assert.match(ui,/const SIMULATION_MINUTES_PER_TICK=2;/,'Debug Replay time conversion must declare the current canonical tick quantum it projects');
-assert.match(engine,/state\.tick\+\+;state\.minute\+=2;/,'engine remains the canonical owner of the current 2-minute tick clock');
+assert.match(ui,/const SIMULATION_MINUTES_PER_TICK=W\.TIME\.MINUTES_PER_TICK;/,'Debug Replay time conversion must project the canonical tick quantum owned by SimWorld.TIME');
+assert.match(fs.readFileSync(new URL('../src/world.js',import.meta.url),'utf8'),/MINUTES_PER_TICK=2,/,'the canonical clock must currently advance two minutes per tick');
+assert.match(engine,/state\.tick\+\+;state\.minute\+=TIME\.MINUTES_PER_TICK;/,'engine advances the canonical clock by the tick quantum owned by SimWorld.TIME');
 assert.doesNotMatch(ui,/E\.tick\s*=/,'Debug Replay must not replace the canonical runtime tick owner');
 assert.match(ui,/UI\.isManualBatchIntermediate=\(\)=>!!debugRun\?\.intermediate\|\|priorManualBatchIntermediate\(\)/,'Debug Replay must compose with the existing intermediate-projection suppression contract');
 assert.match(ui,/if\(context\.intermediate\)E\.tick\(\);else dispatchFinalStep\(\);/,'intermediate ticks must stay canonical while the final tick uses the existing single-step render owner');
