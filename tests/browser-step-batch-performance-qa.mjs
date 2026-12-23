@@ -265,6 +265,9 @@ async function installInstrumentation(){
 async function openCase({selected=false}={}){
   await page.goto('http://127.0.0.1:4173/',{waitUntil:'networkidle'});
   await page.waitForFunction(()=>window.SimEngine?.getState?.()&&window.SimUI?.isStarted?.());
+  // The workload limits below were set on a seeded opening where zhen eats. Keep that
+  // opening above the Hunger start threshold, so the limits compare the same activity.
+  await page.evaluate(()=>{window.SimEngine.getState().agents.zhen.needs.hunger=60;});
   if(selected){
     const agent=page.locator('[data-entity="agent:zhen"]').first();
     await agent.click();
