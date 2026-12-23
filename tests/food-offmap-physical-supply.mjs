@@ -8,8 +8,9 @@ const A=globalThis.SimWorldAuthoring,W=globalThis.SimWorld,E=globalThis.SimEngin
 const I=globalThis.SimIngredient,S=globalThis.SimObjectStorageVolume,V=globalThis.SimValidator;
 const SOURCE_ID='externalIngredientSupplyA',CARRIER_ID='basketA';
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION);
-const doc=A.DEFAULT_WORLD_AUTHORING,origin=doc.offMapIngredientSources[SOURCE_ID];
-assert.deepEqual({type:origin.ingredientTypeId,units:origin.availableUnits,exit:origin.exitId},{type:'A',units:10,exit:'frontExit'});
+const doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING),origin=A.DEFAULT_WORLD_AUTHORING.offMapIngredientSources[SOURCE_ID];
+doc.offMapIngredientSources[SOURCE_ID].availableUnits=10; // enough stock for every scenario below
+assert.deepEqual({type:origin.ingredientTypeId,units:origin.availableUnits,daily:origin.dailyRestockUnits,exit:origin.exitId},{type:'A',units:6,daily:6,exit:'frontExit'});
 for(const change of [
   d=>{d.offMapIngredientSources[SOURCE_ID].availableUnits=-1;},
   d=>{d.offMapIngredientSources[SOURCE_ID].workTicksPerUnit=0;},
@@ -53,7 +54,7 @@ function valid(st,label){const issues=V.validateState(st).issues;assert.deepEqua
   assert.equal(Object.keys(st.objects).length,before+3);
   assert.equal(S.storageStatus(st,carrier.id).count,3);
   assert.ok(S.storageStatus(st,carrier.id).withinCapacity);
-  assert.ok(cargo.every(o=>I.massGrams(o)===300));
+  assert.ok(cargo.every(o=>I.massGrams(o)===600));
   assert.equal(a.offMap,false);
   assert.equal(a.held,null,'canonical Action completion releases ordinary basket near the return exit');
   assert.equal(st.supply.totalProduced,0,'physical supply may not mutate legacy Resource accounting');
@@ -69,7 +70,7 @@ function valid(st,label){const issues=V.validateState(st).issues;assert.deepEqua
 }
 {
   const {st,a,carrier,source}=setup(10);
-  carrier.objectStorage.capacityCubicMeters=.0006;
+  carrier.objectStorage.capacityCubicMeters=.0012;
   until(()=>a.action===null);
   assert.equal(Object.values(st.objects).filter(o=>o.containedBy===carrier.id&&I.validIngredient(o)).length,2);
   assert.equal(source.availableUnits,8);

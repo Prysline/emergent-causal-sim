@@ -10,7 +10,7 @@ assert.ok(E&&M&&V,'production prefix must load Engine, Mental Regulation, and Va
 assert.equal(M.VERSION,'mental-regulation-v4');
 assert.equal(E.MENTAL_REGULATION_VERSION,'mental-regulation-v4');
 assert.equal(globalThis.SimWorld.MENTAL_REGULATION_SCHEMA_VERSION,'mental-regulation-v4');
-assert.equal(M.AWAKE_STIMULATION_BASELINE_GAIN,.08,'Stimulation baseline calibration must remain explicit and deterministic');
+assert.equal(M.AWAKE_STIMULATION_BASELINE_GAIN,.04,'Stimulation baseline calibration must remain explicit and deterministic');
 assert.ok(E.listDecisionOptionProviders().some(x=>x.id==='mentalRegulation.wander'),'Mental Regulation must extend existing deliberation through the provider seam');
 assert.ok(E.listRuntimeHooks('afterTick').some(x=>x.id==='mentalRegulation.settle'&&x.order===50),'Mental Regulation must settle once after core execution');
 
@@ -33,26 +33,26 @@ const asleepSettlement=M.settleMentalRegulation(a,{awake:false});
 assert.deepEqual(asleepSettlement.appliedDelta,{stimulation:0,relaxation:0},'sleeping time must not create awake Stimulation baseline pressure');
 assert.equal(asleepSettlement.contributors.some(x=>x.kind==='awake-baseline'),false);
 const awakeSettlement=M.settleMentalRegulation(a,{awake:true});
-assert.equal(awakeSettlement.appliedDelta.stimulation,.08);
+assert.equal(awakeSettlement.appliedDelta.stimulation,.04);
 assert.equal(awakeSettlement.appliedDelta.relaxation,0,'Relaxation must not have generic awake-time drift');
 assert.deepEqual(awakeSettlement.contributors.map(x=>x.kind),['awake-baseline']);
 
 Object.assign(a.needs,{stimulation:0,relaxation:0});
 for(let i=0;i<20;i++)M.settleMentalRegulation(a,{awake:true});
-assert.ok(Math.abs(a.needs.stimulation-1.6)<1e-9,'twenty feedback-free awake ticks must accumulate Stimulation slowly and monotonically');
+assert.ok(Math.abs(a.needs.stimulation-.8)<1e-9,'twenty feedback-free awake ticks must accumulate Stimulation slowly and monotonically');
 assert.equal(a.needs.relaxation,0,'feedback-free awake time must not accumulate Relaxation');
 assert.ok(a.needs.stimulation<5,'baseline calibration must not create a dominant pressure within a handful of ticks');
 
 Object.assign(a.needs,{stimulation:10,relaxation:0});
 const wanderSettlement=M.settleMentalRegulation(a,{awake:true,realizedActivities:[{activityKind:'wander',feedbackUnits:1}]});
-assert.ok(Math.abs(wanderSettlement.rawDelta.stimulation-(.08-1.4))<1e-9,'realized wander feedback must offset the awake baseline in the same atomic settlement');
+assert.ok(Math.abs(wanderSettlement.rawDelta.stimulation-(.04-1.4))<1e-9,'realized wander feedback must offset the awake baseline in the same atomic settlement');
 assert.ok(a.needs.stimulation<10,'one realized wander unit must more than offset one baseline tick');
 assert.deepEqual(wanderSettlement.contributors.map(x=>x.kind),['awake-baseline','activity-stimulation','activity-mental-load','activity-relaxation']);
 assert.ok(wanderSettlement.contributors.every(x=>Object.hasOwn(x,'source')&&Object.hasOwn(x,'realizedUnits')&&Object.hasOwn(x,'rawContribution')),'settlement contributors must retain minimal provenance');
 
 Object.assign(a.needs,{stimulation:10,relaxation:0});
 const readSettlement=M.settleMentalRegulation(a,{awake:true,realizedActivities:[{activityKind:'read',feedbackUnits:1}]});
-assert.ok(Math.abs(readSettlement.rawDelta.stimulation-(.08-1.8))<1e-9,'realized read feedback must offset the awake baseline');
+assert.ok(Math.abs(readSettlement.rawDelta.stimulation-(.04-1.8))<1e-9,'realized read feedback must offset the awake baseline');
 assert.equal(a.needs.relaxation,0,'net-relaxing read at Relaxation 0 must not create a sequential-clamp artifact');
 assert.ok(Math.abs(readSettlement.rawDelta.relaxation-(.35-.65))<1e-9,'mentalLoad and relaxationProvision must remain independent contributors before one final clamp');
 
@@ -94,7 +94,7 @@ assert.equal(decision?.source?.providerId,'mentalRegulation.wander','Decision Ev
 assert.ok(decision?.contributors?.some(x=>x.kind==='need'&&x.key==='stimulation'));
 assert.ok(decision?.contributors?.some(x=>x.kind==='need'&&x.key==='relaxation'));
 assert.deepEqual(a.position,beforeIntentOnly.position,'forming the Intent/Action must not itself fabricate execution progress');
-assert.ok(Math.abs(a.needs.stimulation-(beforeIntentOnly.stimulation+.08))<1e-9,'Intent/Action formation must not satisfy Stimulation; only the independent awake baseline may apply');
+assert.ok(Math.abs(a.needs.stimulation-(beforeIntentOnly.stimulation+.04))<1e-9,'Intent/Action formation must not satisfy Stimulation; only the independent awake baseline may apply');
 assert.equal(a.needs.relaxation,beforeIntentOnly.relaxation,'Intent/Action formation must not satisfy Relaxation');
 
 let moved=false,preMove=null,postMove=null;

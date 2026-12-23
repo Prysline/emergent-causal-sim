@@ -1,6 +1,6 @@
 (() => {
   // Fully edible Meal mass is the sole quantity truth, including when served into a plate.
-  const VERSION='food-v4-contained-meal',INTAKE_GRAMS_PER_TICK=50,HUNGER_RELIEF_PER_GRAM=.08;
+  const VERSION='food-v4-contained-meal',INTAKE_GRAMS_PER_TICK=50,HUNGER_RELIEF_PER_GRAM=.2,STANDARD_SERVING_MASS_GRAMS=300;
   const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
   const positiveGrams=value=>Number.isSafeInteger(value)&&value>0;
   const hasMeal=object=>!!object&&Object.prototype.hasOwnProperty.call(object,'meal');
@@ -111,7 +111,7 @@
     return {actualIntakeGrams,remainingGrams,retired};
   }
 
-  window.SimFood=Object.freeze({VERSION,INTAKE_GRAMS_PER_TICK,HUNGER_RELIEF_PER_GRAM,
+  window.SimFood=Object.freeze({VERSION,INTAKE_GRAMS_PER_TICK,HUNGER_RELIEF_PER_GRAM,STANDARD_SERVING_MASS_GRAMS,
     hasMeal,validMeal,assertMeal,remainingGrams,servingsFromMass,targetIntakeGrams,
     hungerReliefForGrams,isServingPlate,servingPlateForMeal,isCookingMealContainer,isExposedCookingMealContainer,cookingContainerForMeal,exposedMealContainer,isServingSource,serveMeal,consumeMeal});
 })();

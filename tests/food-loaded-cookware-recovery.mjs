@@ -22,7 +22,7 @@ function reset(objects={}){
   for(const id of ['zhen','zhou'])quiet(st.agents[id]);
   return st;
 }
-const loaded=(id='probe')=>I.createIngredientObject({id,typeId:'A',containedBy:POT});
+const loaded=(id='probe',massGrams)=>I.createIngredientObject({id,typeId:'A',massGrams,containedBy:POT});
 function valid(st){const r=V.validateState(st);assert.equal(r.issueCount,0,JSON.stringify(r.issues));}
 function stand(st,a,ref,affordance){
   const g=SP.interactionGeometry(st,ref,a,affordance),w=g.witnesses?.[0];
@@ -270,7 +270,7 @@ for(const change of ['removed','replaced']){ // R1: remote change is discovered 
   }
   { // confirmed unusable mixed contents release only this blocker; partial/stale evidence does not.
     const mixed=book();mixed.containedBy=POT;delete mixed.position;delete mixed.supportId;mixed.physicalVolumeCubicMeters=.0001;
-    const st=reset({probe:loaded(),bookA:mixed}),a=st.agents.zhen;st.agents.zhou.offMap=true;
+    const st=reset({probe:loaded('probe',300),bookA:mixed}),a=st.agents.zhen;st.agents.zhou.offMap=true;
     inspectPot(st,a);assert.equal(option(st,a),null);shortage(st,a);
     const can=()=>supply(st,a)?.some(x=>x.id==='externalSupply'&&x.unitLimit===6);
     assert.ok(at(st,a,can),'confirmed unusable contents no longer block a legal trip');

@@ -50,7 +50,7 @@ function startMeal(a){
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION);
 assert.equal(F.VERSION,'food-v4-contained-meal');
 assert.equal(F.INTAKE_GRAMS_PER_TICK,50);
-assert.equal(F.HUNGER_RELIEF_PER_GRAM,.08);
+assert.equal(F.HUNGER_RELIEF_PER_GRAM,.2);
 {
   const doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING),meal=doc.entities.objects.readyMealF0;
   assert.equal(F.servingsFromMass(meal),1);
@@ -86,7 +86,7 @@ assert.equal(F.HUNGER_RELIEF_PER_GRAM,.08);
   assert.equal(events.length,6);
   assert.equal(events[0].data.firstIntake,true);
   assert.ok(events.slice(1).every(e=>e.data.firstIntake===false));
-  near(events.reduce((sum,e)=>sum+e.data.hungerRelief,0),24,'300 g relief');
+  near(events.reduce((sum,e)=>sum+e.data.hungerRelief,0),60,'300 g relief');
   assert.ok(a.needs.hunger<hungerBefore);
   for(const event of events){
     assert.ok(st.causes[event.id]===event,'each consumed tick is one canonical World Event');
@@ -106,18 +106,18 @@ assert.equal(F.HUNGER_RELIEF_PER_GRAM,.08);
   assert.deepEqual(mealEvents(st).map(e=>e.data.intakeGrams),[50,25]);
   assert.equal(mealEvents(st)[0].data.retired,false);
   assert.equal(mealEvents(st)[1].data.retired,true);
-  near(mealEvents(st).reduce((sum,e)=>sum+e.data.hungerRelief,0),6,'partial inventory intake only');
+  near(mealEvents(st).reduce((sum,e)=>sum+e.data.hungerRelief,0),15,'partial inventory intake only');
   noIssues('partial exhaustion');
 }
 {
-  const {st,a,meal}=setup({seed:261127,hunger:10,mass:300});
+  const {st,a,meal}=setup({seed:261127,hunger:25,mass:300});
   const p=startMeal(a);
   assert.equal(p.targetMassGrams,125,'initial Hunger must set one bounded Action-local intake target');
   E.tick();E.tick();E.tick();
   assert.equal(st.objects[meal.id].meal.edibleMassGrams,175,'reaching desired intake stops without retiring an unfinished Meal');
   assert.equal(a.action,null);
   assert.deepEqual(mealEvents(st).map(e=>e.data.intakeGrams),[50,50,25]);
-  near(mealEvents(st).reduce((sum,e)=>sum+e.data.hungerRelief,0),10,'target-complete intake has segment-invariant relief');
+  near(mealEvents(st).reduce((sum,e)=>sum+e.data.hungerRelief,0),25,'target-complete intake has segment-invariant relief');
   noIssues('Action target completion');
 }
 {

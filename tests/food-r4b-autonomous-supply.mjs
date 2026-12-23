@@ -131,7 +131,7 @@ function unseenPantry(st,a){
   assert.equal(st.causes[record.sourceEventId].data.sourceId,PANTRY);
   assert.ok(record.fresh);assert.deepEqual(st.agents.zhou.containerObservations,[]);
   // Controlled time boundary after an actual inspection, not fabricated evidence.
-  st.tick=record.observedTick+31;
+  st.tick=record.observedTick+K.FRESH_TICKS-1;
   assert.equal(K.readContainer(st,a,PANTRY).fresh,true);
   st.tick++;
   assert.equal(K.readContainer(st,a,PANTRY).fresh,false);

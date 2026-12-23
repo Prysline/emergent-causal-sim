@@ -219,7 +219,7 @@ const storage=(st,a)=>(E.physicalReplenishmentOption(st,a,[],{enumerate:true})||
   assert.ok(unload.some(x=>x.id==='transferContainedObjects'&&x.sourceId===BASKET),'recent cargo can still be unloaded');
   // Once the cargo record is stale, only its re-inspection candidate is suspended.
   const record=a.containerObservations.find(x=>x.containerId===BASKET),failed=failures(a)[0];
-  st.tick+=32;failed.endedTick=st.tick;
+  st.tick+=K.FRESH_TICKS;failed.endedTick=st.tick;
   assert.ok(!(E.physicalUnloadingOption(st,a,{enumerate:true})||[]).some(x=>x.id==='inspectContainer'));
   a.observationFailures=[];assert.ok(E.physicalUnloadingOption(st,a,{enumerate:true}).some(x=>x.id==='inspectContainer'));assert.ok(record);
 }

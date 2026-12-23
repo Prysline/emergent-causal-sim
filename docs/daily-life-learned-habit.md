@@ -72,7 +72,7 @@ HALF_LIFE = 5040 ticks
 MAX_DECISION_DELTA = 10
 ```
 
-Current core 每 tick 推進 2 分鐘，因此 `5040 ticks` 等於 7 simulation days。半衰期以 reference tick 撰寫，經 `SimWorld.TIME.ticksFromReference` 換算。
+`5040` 個 2 分鐘的 reference ticks 等於 7 simulation days，在目前 1 分鐘的 tick 下為 10080 ticks。半衰期以 reference tick 撰寫，經 `SimWorld.TIME.ticksFromReference` 換算。
 
 Effective strength 採 lazy derivation：
 

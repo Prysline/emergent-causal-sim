@@ -28,12 +28,12 @@ const first=I.createIngredientObject({id:'ingredientA1',typeId:'A',position:{x:3
 const second=I.createIngredientObject({id:'ingredientA2',typeId:'A',massGrams:400,densityKgPerM3:800,position:{x:3,y:2,z:0}});
 const third=I.createIngredientObject({id:'ingredientA3',typeId:'A',position:{x:3,y:2,z:0}});
 objects[first.id]=first;objects[second.id]=second;objects[third.id]=third;
-assert.equal(first.handling.massKg,.3);
+assert.equal(first.handling.massKg,.6);
 assert.equal(second.handling.massKg,.4);
 assert.equal(first.ingredient.densityKgPerM3,1000);
 assert.equal(second.ingredient.densityKgPerM3,800);
-assert.equal(I.massGrams(first),300);assert.equal(I.massGrams(second),400);
-close(I.volumeCubicMeters(first),.0003,'derived first volume');
+assert.equal(I.massGrams(first),600);assert.equal(I.massGrams(second),400);
+close(I.volumeCubicMeters(first),.0006,'derived first volume');
 close(I.volumeCubicMeters(second),.0005,'derived density override volume');
 close(I.volumeCubicMeters(first),globalThis.SimObjectStorageVolume.physicalVolumeCubicMeters(first),'Ingredient public query delegates to same canonical physical volume');
 close(I.volumeCubicMeters(second),globalThis.SimObjectStorageVolume.physicalVolumeCubicMeters(second),'density override uses same physical-volume owner');
@@ -41,7 +41,7 @@ assert.equal(first.ingredient.massGrams,undefined,'no writable duplicate Ingredi
 assert.equal(first.ingredient.massKg,undefined,'no writable duplicate Ingredient kilograms');
 assert.equal(first.massGrams,undefined,'no top-level duplicate Ingredient mass');
 const basket=objects.basketA;
-basket.objectStorage={capacityCubicMeters:.0009};
+basket.objectStorage={capacityCubicMeters:.0012};
 assert.equal(A.validateAuthoring(base).ok,true);
 const roundTrip=A.parseAuthoringJSON(A.serializeAuthoring(base));
 assert.deepEqual(roundTrip.entities.objects.ingredientA2,second,'authoring round-trip preserves concrete mass and density');
@@ -76,7 +76,7 @@ function place(id){
 }
 place('ingredientA1');place('ingredientA2');
 const cargo=O.objectStorageStatus(st,'basketA');
-assert.equal(cargo.count,2);close(cargo.massKg,.7,'two concrete masses sum exactly once');
+assert.equal(cargo.count,2);close(cargo.massKg,1,'two concrete masses sum exactly once');
 close(R.containerLoad(st,'basketA'),0,'ordinary basket is not a Resource container');
 assert.equal(R.fillRatio(st,'basketA'),0,'resource inventory remains independent');
 assert.equal(E.foodStock(),initialLegacyStock,'Ingredient cannot add to legacy Resource stock');
@@ -91,7 +91,7 @@ for(const point of [{x:13,y:4,z:0},{x:12,y:4,z:0},{x:13,y:3,z:0}]){
     assert.ok(SP.same(SP.objectPosition(st,id),point),'Ingredient follows carried basketA via canonical containedBy');
     assert.ok(SP.nodeSame(st,SP.objectNode(st,id),SP.objectNode(st,'basketA')));
   }
-  close(R.effectiveCarryLoad(st,resident),1.5,'held basketA weight includes ingredients');
+  close(R.effectiveCarryLoad(st,resident),1.8,'held basketA weight includes ingredients');
 }
 assert.ok(SP.releaseHeldObjectNearby(st,resident),'generic Object release should handle basketA');
 assert.equal(resident.held,null);
@@ -104,7 +104,7 @@ assert.equal(st.objects.ingredientA1.containedBy,undefined);
 assert.equal(resident.held,'ingredientA1');
 assert.equal(O.objectStorageStatus(st,'basketA').count,1);
 close(R.containerLoad(st,'basketA'),0,'ordinary basket has no parallel Resource contents');
-assert.equal(I.massGrams(st.objects.ingredientA1),300);
+assert.equal(I.massGrams(st.objects.ingredientA1),600);
 const final=V.validateState(st);assert.equal(final.issueCount,0,final.issues.map(x=>x.code).join(', '));
 st.objects.ingredientA2.ingredient.densityKgPerM3=0;
 assert.ok(V.validateState(st).issues.some(x=>x.code==='food_ingredient_invalid'),'runtime must reject invalid Ingredient density');

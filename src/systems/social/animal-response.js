@@ -44,7 +44,7 @@
   }
   function applySuccessfulPet(st,human,animal,offerId,responseId,response){
     const id=E.addEvent(`${human.name}摸了摸${animal.name}。`,'good',[offerId,responseId],{actor:human.id,target:animal.id,action:'petAnimal',petOfferId:offerId,petResponse:response,position:E.positionRef?.(human.position)||`${human.position.x},${human.position.y}`,stimulusIntensity:18,stimulusKind:'touch'});
-    const humanRelief=response==='accept'?7:5,animalRelief=response==='accept'?10:3,comfort=response==='accept'?3:.5;human.needs.social=clamp((Number(human.needs?.social)||0)-humanRelief,0,100);animal.needs.social=clamp((Number(animal.needs?.social)||0)-animalRelief,0,100);animal.wellbeing.comfort=clamp((Number(animal.wellbeing?.comfort)||0)+comfort,0,100);return id;
+    const humanRelief=response==='accept'?7:5,animalRelief=response==='accept'?10:3,comfort=response==='accept'?3:.5;E.applyPetAnimalRelief(human,humanRelief);animal.needs.social=clamp((Number(animal.needs?.social)||0)-animalRelief,0,100);animal.wellbeing.comfort=clamp((Number(animal.wellbeing?.comfort)||0)+comfort,0,100);return id;
   }
   function resolvePendingPetOffer(st,record){
     const human=st.agents?.[record.humanId],animal=st.agents?.[record.animalId];

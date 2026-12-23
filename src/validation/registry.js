@@ -29,6 +29,7 @@
         ||!Object.prototype.hasOwnProperty.call(I?.TYPES||{},source.ingredientTypeId)
         ||!Number.isSafeInteger(source.availableUnits)||source.availableUnits<0
         ||!Number.isSafeInteger(source.workTicksPerUnit)||source.workTicksPerUnit<1
+        ||(source.dailyRestockUnits!==undefined&&(!Number.isSafeInteger(source.dailyRestockUnits)||source.dailyRestockUnits<1))
         ||!Number.isSafeInteger(source.nextSerial)||source.nextSerial<1)
         add('offmap_ingredient_source_invalid','場景外食材來源缺少合法身份、出口、存量或 serial。',{sourceId:id});
     }

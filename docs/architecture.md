@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.98.0 — Daily Life Balance
+
+One tick is now one simulated minute, so a day is 1,440 ticks. Time-based needs, recovery, decay and memory lifetimes convert through `SimWorld.TIME` and keep their per-hour behaviour; Action durations stay in ticks. A Meal relieves 0.2 Hunger per gram (60 for a 300 g serving). Ingredient A defaults to 600 g, and Cooking yields one Meal of 300 g standard servings. World Authoring v34 adds an optional `dailyRestockUnits` per off-map source; the default source starts at six units and refills to six at midnight. An exhausted-source experience only blocks trips on the same day. Eating starts from Hunger 50 and Human water drinking from Thirst 30; social contact has no start threshold. Petting never lowers a Human's social need below 40, and its trait-driven appeal drops to zero after petting and recovers over 120 minutes, for asleep and awake animals alike. Affect decay always moves at least one rounding step, so a faint affect still clears on the shorter tick. See `docs/daily-life-balance.md`.
+
 ## 11.97.0 — Food Supply Quantity
 
 An autonomous physical supply trip now restocks towards six whole Ingredients instead of one. The quantity is six minus the units in the actor's own recent memory, limited by the carrier's known free volume; a smaller carrier brings fewer units and is rejected only when not even one fits. Live home stock and live source stock are never read. When to leave, needs limits, pickup inspection, acquisition, return, unloading and causal records are unchanged: an exhausted source, a needs limit or actual volume still ends acquisition early with the units already obtained. Explicit physical supply and legacy Resource supply are unaffected. Physical Replenishment advances to v8; other generations are unchanged. Source recovery, household-size targets and multi-unit Cooking batches remain out of scope. See `docs/food-r4b-autonomous-supply.md`.
@@ -59,7 +63,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.97.0-food-supply-quantity`。
+目前 runtime marker：`11.98.0-daily-life-balance`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
@@ -79,7 +83,7 @@ Current B Food / Legacy Resource isolation：正式 `DEFAULT_WORLD_AUTHORING` �
 
 Current Logistics carrier drop integration：Engine 在 completed movement edge 的 `containerDrop` canonical consequence 後，對仍依賴該 carrier 的 `restockContainer` / `externalSupply` 即時呼叫原有 `abortAction`、清理 reservations，並由 existing afterTick Intent reconciliation 收束 actionBound Intent；`abort` Event 引用原 `containerDrop` Event。Spatial nearby intentional release、Resources handling risk / accidental drop placement、其他 Action 與 Runtime Hook 排序不變。
 
-Core Default World B（正式預設場景）：`src/core-default-world-authoring.js` 最後一層將 Food v24 Authoring 組成唯一 `world-authoring-v33` 預設；16×10 公共／私人分區住宅的 geometry、Ingredient A、Cooking 和普通 Serving plates 沿用 B 原有契約。正式 Food truth 只來自 Ingredient/Meal Objects；舊 Resource Food models 已移出 B 但於 base Legacy 情境保留，舊模型使用 `legacyResource*` ID。本場景不屬於 WORLD 001，不宣稱後續供應鏈已完成。
+Core Default World B（正式預設場景）：`src/core-default-world-authoring.js` 最後一層將 Food v24 Authoring 組成唯一 `world-authoring-v34` 預設；16×10 公共／私人分區住宅的 geometry、Ingredient A、Cooking 和普通 Serving plates 沿用 B 原有契約。正式 Food truth 只來自 Ingredient/Meal Objects；舊 Resource Food models 已移出 B 但於 base Legacy 情境保留，舊模型使用 `legacyResource*` ID。本場景不屬於 WORLD 001，不宣稱後續供應鏈已完成。
 
 Current Meal Serving & Physical Transfer v1：`SimFood` 是 fully edible Meal grams 的唯一 mass owner，原子分裝使用 `meal.edibleMassGrams`；`Object.containedBy` 指向普通可攜餐盤或合法料理容器，Object Handling 以該 grams 的唯讀 kg projection 負責 carried load，Storage 容量則由同一 Meal 的 grams／有效密度導出 physical volume，不另建 `handling.massKg`。Spatial `eatFrom` 及 Object point visibility 對已合法觀察的外露餐盤或料理容器內 Meal 提供受控接觸；其他 contained cargo 保持 hidden。Engine `eat` 利用既有 Action / pickup / movement / nearby placement / per-tick `eatingMeal`，Serving Event 引用原 Meal 與 Cooking Event；legacy `contents.food`、Resource serving 與 D2 不變；此 Serving 切片當時未改 Default World，後續由獨立的 B Authoring 層更新。Introduced-in markers：Food `food-v2-meal-serving`、Object Handling `object-handling-v3-meal-mass-projection`、Perception Visual Availability `perception-visual-availability-v4-exposed-meal`、World Authoring `world-authoring-v24`；目前正式 World Authoring 已另進至 v25，Cooking／Resources generation 不假升版。詳見 [`food-meal-serving.md`](food-meal-serving.md)。
 
@@ -121,7 +125,8 @@ Current Food F0：`src/food-contract.js` 是 `SimFood` 的單一 canonical Food 
 - `SimWorld.TIME` 是 tick 長度的唯一 owner：`MINUTES_PER_TICK`、`MINUTES_PER_DAY`、`TICKS_PER_DAY`。Engine 每 tick 以 `MINUTES_PER_TICK` 推進 `state.minute`，Debug Replay 也從這裡讀取。
 - 隨時間變化的數值以 reference tick（`REFERENCE_MINUTES_PER_TICK`，2 分鐘）撰寫，再由 `TIME.ratePerTick`、`TIME.ticksFromReference`、`TIME.retentionPerTick` 換算：Need drift、休息與睡眠恢復、睡眠長度、休息時限、Stimulation baseline、Affect decay、Memory / Learned Habit / Usage Habit 期限、容器知識新鮮期。
 - 每次 Action 的效果與 Action 自身耗時（走路、進食、料理、補給、等待、逾時）不屬於時間換算，維持以 Action 或 tick 計。
-- 目前 `MINUTES_PER_TICK` 等於 reference，換算結果與舊的寫死數值完全相同。
+- 目前 `MINUTES_PER_TICK` 為 1 分鐘，是 reference 的一半，一天為 1,440 ticks。
+- `TIME.isToday(st,tick)` 判斷過去某個 tick 是否與目前同一天。
 
 ## Furniture Passage Yielding
 
@@ -313,4 +318,4 @@ Engine 的一般 `releaseHeld()`、Deliberation soft reconsideration、replannin
 Runtime hook ordering：[`tick-pipeline.md`](tick-pipeline.md)。其餘 subsystem detailed authority 由各 current doc 與 regression 持有；本頁不複製其完整版本歷史。
 
 Historical snapshot：`docs/archive/architecture-through-11.53.md`。該頁不是 current authority。
-R3 off-map physical supply：`externalSupply` 增加明確的 `physicalIngredient` mode；`offMapIngredientSources` 有限且不自動刷新。每次成功取得都建立一件普通 Ingredient Object、扣減來源並記錄 World Event；容器繼續依 R2 `containedBy` + 體積容量。其他 off-map Exit、Agent Action／Intent、可觀測性各自保有原始權威。R4 自主供餐、R5 Legacy Food 退役尚未完成。契約：`docs/food-offmap-physical-ingredient-supply.md`。
+R3 off-map physical supply：`externalSupply` 增加明確的 `physicalIngredient` mode；`offMapIngredientSources` 有限，只有設定 `dailyRestockUnits` 的來源會在每天午夜補到該數量。每次成功取得都建立一件普通 Ingredient Object、扣減來源並記錄 World Event；容器繼續依 R2 `containedBy` + 體積容量。其他 off-map Exit、Agent Action／Intent、可觀測性各自保有原始權威。R4 自主供餐、R5 Legacy Food 退役尚未完成。契約：`docs/food-offmap-physical-ingredient-supply.md`。

@@ -7,12 +7,13 @@
   // Canonical clock. Time-based rates and durations are authored per reference tick
   // and converted here, so a different tick length keeps the same per-hour behavior.
   // Per-Action effects and Action durations are not time-based and stay unconverted.
-  const REFERENCE_MINUTES_PER_TICK=2,MINUTES_PER_TICK=2,MINUTES_PER_DAY=1440;
+  const REFERENCE_MINUTES_PER_TICK=2,MINUTES_PER_TICK=1,MINUTES_PER_DAY=1440;
   const TIME=Object.freeze({
     REFERENCE_MINUTES_PER_TICK,MINUTES_PER_TICK,MINUTES_PER_DAY,TICKS_PER_DAY:MINUTES_PER_DAY/MINUTES_PER_TICK,
     ratePerTick:valuePerReferenceTick=>valuePerReferenceTick*MINUTES_PER_TICK/REFERENCE_MINUTES_PER_TICK,
     ticksFromReference:referenceTicks=>Math.round(referenceTicks*REFERENCE_MINUTES_PER_TICK/MINUTES_PER_TICK),
-    retentionPerTick:retentionPerReferenceTick=>Math.pow(retentionPerReferenceTick,MINUTES_PER_TICK/REFERENCE_MINUTES_PER_TICK)
+    retentionPerTick:retentionPerReferenceTick=>Math.pow(retentionPerReferenceTick,MINUTES_PER_TICK/REFERENCE_MINUTES_PER_TICK),
+    isToday:(st,tick)=>(st.tick-tick)*MINUTES_PER_TICK<=st.minute
   });
   const RESOURCE_TYPES={
     food:{id:'food',name:'食物',icon:'🍲',phase:'solid',edible:true,hungerRelief:[18,30],evaporation:0,loadPerUnit:.035},

@@ -28,7 +28,7 @@ An exposed serving plate is deliberately opt-in: ordinary `portable:true`, `obje
 - A dedicated plate is chosen only if the actor has same-tick canonical Perception visibility **or real pickup contact**, and the plate is currently reachable, unheld, unreserved and empty. A remote reachable but unseen plate is World truth, not Agent knowledge. Source and container legality are checked again at the actual serving tick.
 - An actually committed portion remains in its plate on ordinary Action interruption. The existing cleanup/release mechanism preserves real Object location and clears reservations; no magic rollback.
 - Carrying the plate is genuine `Agent.held` and has canonical carry geometry/load. Since B2 (11.83.0), `placeMealDish` uses the explicit bounded intentional placement phase described below; the earlier immediate `releaseHeldObjectNearby` behavior remains the cleanup/interruption contract, not the current intentional Meal placement consumer. Other residents may take or eat from a placed exposed plate through ordinary `eat`, without a new proactive delivery Intent.
-- Per effective `eatingMeal` tick at most 50 g are consumed and only that Agent's private Hunger is relieved by 0.08 per ingested gram. Social speaking continues to pause consumption, listening does not. Legacy Resource `eatingPlate` and `transferResource` are intentionally distinct.
+- Per effective `eatingMeal` tick at most 50 g are consumed and only that Agent's private Hunger is relieved by 0.2 per ingested gram. Social speaking continues to pause consumption, listening does not. Legacy Resource `eatingPlate` and `transferResource` are intentionally distinct.
 
 ## Physical Meal seating contact correction (11.79.1)
 

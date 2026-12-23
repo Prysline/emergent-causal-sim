@@ -66,7 +66,7 @@ for(const posture of ['kneeling','prone']){
   assert.equal(V.validateState(world).issueCount,0);
 }
 let {st,a,input}=setup();
-assert.equal(C.eligible(st,input.id,'stoveA')?.inputMassGrams,300);
+assert.equal(C.eligible(st,input.id,'stoveA')?.inputMassGrams,600);
 assert.equal(C.eligible(st,input.id,'stoveA')?.location,'exposed');
 assert.equal(C.eligible(st,input.id,'counterA'),null,'countertop is not a stove');
 const contact=SP.bestInteractionPositionResult(st,a,{kind:'furniture',id:'stoveA'},'default');
@@ -111,8 +111,9 @@ assert.deepEqual(events[0].causeIds,[loads[0].id],'canonical material transform 
 const event=events[0],meal=st.objects[event.data.mealId];
 assert.ok(meal&&F.validMeal(meal),'Cooking must yield a legal F0 Meal Object');
 assert.equal(event.data.recipeId,C.RECIPE_ID);
-assert.equal(event.data.inputMassGrams,300);
-assert.equal(event.data.mealMassGrams,300);
+assert.equal(event.data.inputMassGrams,600);
+assert.equal(event.data.mealMassGrams,600);
+assert.equal(meal.meal.standardServingMassGrams,F.STANDARD_SERVING_MASS_GRAMS,'one pot yields two standard servings');
 assert.equal(event.data.processOutflowMassGrams,0);
 assert.equal(event.data.inputMassGrams,event.data.mealMassGrams+event.data.processOutflowMassGrams);
 assert.equal(meal.producedByEventId,event.id);
@@ -197,7 +198,7 @@ function counterSetup(seed){
   assert.equal(st.objects.ingredientA1,undefined,'Original physical Ingredient must be retired once');
   const cooked=st.objects[completes[0].data.mealId];
   assert.ok(F.validMeal(cooked));
-  assert.equal(cooked.meal.edibleMassGrams,300);
+  assert.equal(cooked.meal.edibleMassGrams,600);
   assert.equal(cooked.containedBy,'potA');assert.equal(cooked.supportId,undefined);assert.equal(cooked.position,undefined);
   assert.equal(st.causes[completes[0].id],completes[0]);
   assert.equal(V.validateState(st).issueCount,0);
