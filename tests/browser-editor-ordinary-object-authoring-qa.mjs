@@ -51,6 +51,9 @@ assert.equal(await page.locator('#ordinaryObjectCatalog [data-object-template-id
 await page.evaluate(()=>{
   const doc=window.SimWorldEditor.getDocument();
   doc.entities.objects={};
+  // Assignments that name one of the removed Objects go with them.
+  doc.objectStorageAssignments=doc.objectStorageAssignments.filter(item=>item.objectId===undefined);
+  for(const resident of Object.values(doc.residents))if(resident.initial.knownObjectStorageAssignmentIds)resident.initial.knownObjectStorageAssignmentIds=resident.initial.knownObjectStorageAssignmentIds.filter(id=>doc.objectStorageAssignments.some(item=>item.id===id));
   window.SimWorldEditor.loadDocument(doc);
 });
 await page.waitForFunction(()=>document.querySelectorAll('[data-entity-type="object"]')?.length===0&&document.querySelectorAll('[data-scene-type="object"]')?.length===0);

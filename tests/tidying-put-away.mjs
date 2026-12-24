@@ -6,7 +6,7 @@ globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=globalThis.SimWorldAuthoring,W=globalThis.SimWorld,E=globalThis.SimEngine,SP=globalThis.SimSpatial,P=globalThis.SimPerception,T=globalThis.SimTidyingState,V=globalThis.SimValidator;
 assert.ok(Number(A.VERSION.split('v').pop())>=19,'Tidying requires at least the v19 World Authoring contract');
-assert.equal(T.VERSION,'tidying-put-away-v2-retry-delay');
+assert.equal(T.VERSION,'tidying-put-away-v3-idle-interest');
 assert.equal(E.TIDYING_VERSION,T.VERSION);
 assert.equal(P.VISUAL_AVAILABILITY_VERSION,'perception-visual-availability-v6-coincident-object-point');
 assert.equal(E.EMERGENCY_PREEMPTIBLE.has('putAwayObject'),true);
@@ -46,10 +46,18 @@ assert.deepEqual(initialized.agents.zhou.knownObjectStorageAssignmentIds,[]);
 assert.equal(initialized.agents.zhen.objectStorageAssignments,undefined);
 
 E.configureResetStateSource('tidying-fixture',seed=>W.createInitialStateFromAuthoring(doc,seed));
+// An Object counts as left behind only after this resident saw it idle in one place.
+function sawIdle(world,actor){
+  const assignment=T.knownAssignments(world,actor)[0];
+  T.noteSeen(world,actor,assignment,world.objects.bookA);
+  actor.misplacedNotices[assignment.id].sinceTick-=180;
+}
 for(const posture of ['kneeling','prone']){
   E.reset(20261018);
   const world=E.getState(),actor=world.agents.zhen,book=world.objects.bookA;
   for(const other of Object.values(world.agents))if(other.id!==actor.id)other.offMap=true;
+  assert.equal(E.tidyingDecisionOption(world,actor),null,'A book just seen is not yet left behind');
+  sawIdle(world,actor);
   const standingOption=E.tidyingDecisionOption(world,actor);
   assert.equal(standingOption?.id,'putAwayObject');
   actor.posture={kind:posture,slotId:null,furnitureId:null};
@@ -73,6 +81,7 @@ for(const agent of Object.values(st.agents)){
 }
 assert.equal(SP.objectLocationState(st,'bookA'),'supported');
 assert.ok(P.classifyObjectPointVisualAvailability(st,a,book).visualAvailable,'Book must be visible to the assigned resident');
+sawIdle(st,a);
 const opportunity=E.tidyingDecisionOption(st,a);
 assert.equal(opportunity?.id,'putAwayObject','Real provider must create the autonomous option');
 assert.equal(opportunity.storageAssignmentId,'storage:bookA');
@@ -104,6 +113,7 @@ assert.equal(E.tidyingDecisionOption(st,a),null,'Satisfied storage relation must
     agent.activeIntent=null;agent.action=null;
   }
   world.furniture.bookshelfA.objectStorage={capacityCubicMeters:.0001};
+  sawIdle(world,actor);
   const failures=()=>world.events.filter(e=>e.data?.action==='abort'&&e.data.actionKind==='putAwayObject').length;
   let failedAt=null;
   for(let i=0;i<180&&failedAt===null;i++){E.tick();if(failures())failedAt=world.tick;}
@@ -118,4 +128,4 @@ assert.equal(E.tidyingDecisionOption(st,a),null,'Satisfied storage relation must
   world.tick=failedAt+T.PUT_AWAY_RETRY_TICKS;
   assert.equal(T.putAwayDeferred(world,actor,'storage:bookA'),false,'The delay ends');
 }
-console.log('Tidying / Put-away v2 production regression passed');
+console.log('Tidying / Put-away v3 production regression passed');

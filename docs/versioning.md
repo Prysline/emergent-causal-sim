@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.99.0 — Cup Put-away
+
+The default home gains an open dish rack (`dish-rack-open`) at `(9,2)`, and both cups belong on it. World Authoring v35 lets an Object's storage assignment use `mode:'support'` with object-supporting Furniture; `contain` is unchanged. Put-away no longer has a fixed score. Each resident privately remembers where they last saw an assigned Object out of place, since when, and whether they left it there. After 60 simulated minutes in the same place the wish to tidy appears, and it peaks at 180 minutes. It is `48 × tidiness`, multiplied by `tidiness` again for an Object someone else left, minus the walking cost. `tidiness` is a new unit trait (default 0.5; zhen 0.8, zhou 0.3). A cup holding less than one sip (4 units) counts as empty; the remainder stays in the cup, because residents cannot rinse yet.
+
 ## 11.98.1 — Reachable Floor Placement
 
 When no support is within contact, a released Object now goes to the nearest Floor cell that the actor can touch and pick it up from again. An actor on a Slot uses that Slot's approach cells, so an Object released on a dining chair no longer lands under the chair, where nobody could reach it. Without any such cell the actor's own Floor cell is still used, so a release never fails. Accidental drops keep landing on the current cell. A failed `putAwayObject` is remembered by that resident for 60 simulated minutes before the same storage assignment is offered again; other residents and other assignments are unaffected. Nearby Placement v7 and Tidying v2 mark the changed interfaces. World Authoring is unchanged.
@@ -65,7 +69,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.98.1-reachable-floor-placement`。
+目前 overall runtime marker：`11.99.0-cup-put-away`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
@@ -121,7 +125,7 @@ Subsystem marker只在**自己的 contract**改變時前進；overall release �
 
 Current relevant markers：
 
-- Tidying / Put-away：`tidying-put-away-v2-retry-delay`
+- Tidying / Put-away：`tidying-put-away-v3-idle-interest`
 
 - Furniture Passage Yielding：`furniture-passage-yielding-v1`
 - Perception Visual LOS production composition：`perception-visual-los-v3-runtime-furniture`
@@ -167,7 +171,7 @@ Current relevant markers：
 - World Editor Ordinary Object templates：`editor-ordinary-object-authoring-v4`
 - Food Meal / Serving：`food-v4-contained-meal`
 - Food Ingredient：`food-ingredient-v1`
-- Furniture Catalog：`furniture-definitions-v15-storage-volume`
+- Furniture Catalog：`furniture-definitions-v16-dish-rack`
 - Food Cooking：`food-cooking-v5-input-event`
 - Food Cookware Eligibility：`food-cookware-eligibility-v1`
 

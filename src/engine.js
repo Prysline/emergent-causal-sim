@@ -952,7 +952,7 @@
         const observed=choice.observed;
         const canPick=object&&['free','supported'].includes(SP.objectLocationState(state,object.id))&&!holderOf(object.id)&&O.canHoldObject(state,a,object);
         const currentEvidence=canPick&&!window.SimPerception?.lacksVisualPoseEnvelopeForSupportedLocomotion?.(a)&&window.SimPerception?.classifyObjectPointVisualAvailability?.(state,a,object);
-        const available=canPick&&dest?.objectContainment===true&&known&&a.kind==='human'&&!a.held&&observed?.observedTick===state.tick&&observed?.target?.id===object.id&&observed.visualAvailable===true&&currentEvidence?.visualAvailable===true&&Number.isFinite(targetTraversalCost(a,{kind:'object',id:object.id},'pickup'))&&Number.isFinite(targetTraversalCost(a,{kind:'furniture',id:dest.id},'default'));
+        const available=canPick&&putAwayDestinationValid(assignment,dest)&&known&&a.kind==='human'&&!a.held&&observed?.observedTick===state.tick&&observed?.target?.id===object.id&&observed.visualAvailable===true&&currentEvidence?.visualAvailable===true&&Number.isFinite(targetTraversalCost(a,{kind:'object',id:object.id},'pickup'))&&(assignment.mode==='support'||Number.isFinite(targetTraversalCost(a,{kind:'furniture',id:dest.id},'default')));
         action=available?{...base,phase:'toObject',targetObject:object.id,destinationId:dest.id,storageAssignmentId:assignment.id,observedTick:state.tick}:null;
         break;
       }
@@ -1698,11 +1698,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     abortAction(a,'未知的容器轉移階段');
   }
+  function putAwayDestinationValid(assignment,dest){return assignment?.mode==='support'?dest?.supportsObjects===true:dest?.objectContainment===true;}
   function stepPutAwayObject(a,p){
     const fail=(reason,options)=>{window.SimTidyingState.deferPutAway(state,a,p.storageAssignmentId);abortAction(a,reason,options);};
     const assignment=state.objectStorageAssignments?.find(item=>item.id===p.storageAssignmentId);
     const object=state.objects?.[p.targetObject],dest=state.furniture?.[p.destinationId];
-    if(!assignment||assignment.objectId!==p.targetObject||assignment.target?.id!==p.destinationId||!a.knownObjectStorageAssignmentIds?.includes(assignment.id)||dest?.objectContainment!==true){
+    if(!assignment||assignment.objectId!==p.targetObject||assignment.target?.id!==p.destinationId||!a.knownObjectStorageAssignmentIds?.includes(assignment.id)||!putAwayDestinationValid(assignment,dest)){
       fail('指定收納關係或位置已失效');return;
     }
     if(p.phase==='toObject'||p.phase==='take'){
@@ -1725,8 +1726,14 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     if(a.held!==p.targetObject){fail('搬運中失去目標物件',{dropHeld:false});return;}
     if(p.phase==='toStorage'){
-      if(!moveToInteraction(a,{kind:'furniture',id:dest.id},'前往指定收納處'))return;
+      if(assignment.mode==='support'?!approachWorkspaceSupport(a,p,dest.id,'前往指定檯面',fail):!moveToInteraction(a,{kind:'furniture',id:dest.id},'前往指定收納處'))return;
       p.phase='store';return;
+    }
+    if(p.phase==='store'&&assignment.mode==='support'){
+      const placement=SP.releaseHeldObjectOnSupport(state,a,dest.id);
+      if(!placement){fail('指定檯面目前放不下物件');return;}
+      recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'放回'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,supportId:dest.id,position:positionRef(placement.node),action:'putAwayObject'}));
+      finishAction(a,{dropHeld:false});return;
     }
     if(p.phase==='store'){
       if(!SP.isAtInteraction(state,a,{kind:'furniture',id:dest.id},'default')||!containHeldObject(a,dest.id)){fail('無法在指定收納處放入物件');return;}
@@ -1742,10 +1749,10 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     const here=SP.nodeForAgent(state,a);
     return !!here&&SP.supportContactNodes(state,supportId,a).some(node=>SP.nodeSame(state,node,here));
   }
-  function approachWorkspaceSupport(a,p,supportId,reason){
+  function approachWorkspaceSupport(a,p,supportId,reason,giveUp=message=>abortAction(a,message)){
     if(atWorkspaceSupport(a,supportId))return true;
     const goal=SP.bestCandidateNodeResult(state,a,SP.supportContactNodes(state,supportId,a),{mode:locomotionRuntime()?'auto':'walk'})?.node;
-    if(!goal){p.wait=(p.wait||0)+1;if(p.wait>=MAX_INTERACTION_WAIT)abortAction(a,'無法接近指定工作面');return false;}
+    if(!goal){p.wait=(p.wait||0)+1;if(p.wait>=MAX_INTERACTION_WAIT)giveUp('無法接近指定工作面');return false;}
     p.wait=0;p.spatialGoal={...goal};
     moveToward(a,goal,reason);return false;
   }

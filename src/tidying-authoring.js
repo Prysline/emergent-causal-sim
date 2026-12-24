@@ -29,10 +29,13 @@
       }else if(typeof item.objectId!=='string'||!value.entities?.objects?.[item.objectId]||objects.has(item.objectId))
         errors.push({code:'object_storage_object_invalid',path:path+'.objectId',message:'Object must exist and have at most one storage assignment.'});
       else objects.add(item.objectId);
-      if(item.mode!=='contain'||item.target?.kind!=='furniture'||typeof item.target.id!=='string')errors.push({code:'object_storage_target_invalid',path:path+'.target',message:'Only a fixed Furniture containment target is supported.'});
+      if(!['contain','support'].includes(item.mode)||item.target?.kind!=='furniture'||typeof item.target.id!=='string')errors.push({code:'object_storage_target_invalid',path:path+'.target',message:'Only a fixed Furniture containment or support target is supported.'});
       else {
         const furniture=value.furniture?.[item.target.id];
-        if(!furniture||Base.resolveFurnitureInstance(furniture)?.objectContainment!==true)errors.push({code:'object_storage_containment_unavailable',path:path+'.target',message:'Target must resolve to containment-capable Furniture.'});
+        const resolved=furniture&&Base.resolveFurnitureInstance(furniture);
+        if(item.mode==='support'){
+          if(resolved?.supportsObjects!==true||item.objectClass!==undefined)errors.push({code:'object_storage_support_unavailable',path:path+'.target',message:'A support target must resolve to object-supporting Furniture and name one Object.'});
+        }else if(resolved?.objectContainment!==true)errors.push({code:'object_storage_containment_unavailable',path:path+'.target',message:'Target must resolve to containment-capable Furniture.'});
       }
       if(Object.keys(item).some(key=>!['id','objectId','objectClass','target','mode'].includes(key)))errors.push({code:'object_storage_field_unsupported',path,message:'Unsupported storage assignment field.'});
     }

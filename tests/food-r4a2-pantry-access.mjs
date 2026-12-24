@@ -21,8 +21,8 @@ function fixture({empty=false,singleStorage=false}={}){
   return authored;
 }
 E.configureResetStateSource('r4a2-pantry-access',seed=>W.createInitialStateFromAuthoring(doc,seed));
-function reset(options={}){
-  doc=fixture(options);E.reset(20261125);
+function reset({seed=20261125,...options}={}){
+  doc=fixture(options);E.reset(seed);
   const st=E.getState(),a=st.agents.zhen;
   for(const other of Object.values(st.agents))if(other.id!==a.id)other.offMap=true;
   Object.assign(a.needs,{hunger:72,thirst:0,fatigue:0,sleepNeed:0,social:0});
@@ -334,8 +334,9 @@ function remoteChoice(st,a){
   assert.equal(st.objects[child.id],undefined);valid(st);
 }
 // C: fill the selected preparation support before extraction, then use the real provider and tick lifecycle.
+// The blocker is carried to the nearby dish rack, so use a seed without a random drop on that walk.
 {
-  const {st,a}=reset();const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
+  const {st,a}=reset({seed:1});const option=localChoice(st,a),support=st.furniture[option.sourceId],L=globalThis.SimSurfacePlacement;
   const blocker=st.objects.cupA;
   const node=SP.normalizeNode(st,support.spatial.surfaces[0].cells[0],support.spatial.surfaces[0].id);
   const region=L.placementCellRegion(support,node);

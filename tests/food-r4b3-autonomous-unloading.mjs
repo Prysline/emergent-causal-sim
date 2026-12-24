@@ -5,13 +5,14 @@ globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=SimWorldAuthoring,W=SimWorld,E=SimEngine,SP=SimSpatial,K=SimContainerKnowledge,I=SimIngredient,S=SimObjectStorageVolume,V=SimValidator,P=SimPerception;
 const base=A.DEFAULT_WORLD_AUTHORING;
-const assignment=base.objectStorageAssignments.find(x=>x.objectClass==='ingredient');
+const ingredientAssignment=doc=>doc.objectStorageAssignments.find(x=>x.objectClass==='ingredient');
+const assignment=ingredientAssignment(base);
 assert.ok(assignment&&assignment.target.kind==='furniture');
 assert.deepEqual(A.parseAuthoringJSON(A.serializeAuthoring(base)).objectStorageAssignments,base.objectStorageAssignments);
 for(const mutate of [
-  x=>{x.objectStorageAssignments[0].objectId='bookA';},
-  x=>{x.objectStorageAssignments[0].objectClass='unknown';},
-  x=>{x.objectStorageAssignments.push({...x.objectStorageAssignments[0],id:'duplicate-class'});}
+  x=>{ingredientAssignment(x).objectId='bookA';},
+  x=>{ingredientAssignment(x).objectClass='unknown';},
+  x=>{x.objectStorageAssignments.push({...ingredientAssignment(x),id:'duplicate-class'});}
 ]){
   const bad=A.cloneAuthoring(base);mutate(bad);
   assert.ok(A.validateAuthoring(bad).errors.some(e=>e.code==='object_storage_class_invalid'));
@@ -32,6 +33,7 @@ function reset(carrierId,destId,{partial=false,keepCookware=false}={}){
   for(const id of ['readyMealF0','ingredientA1',...(keepCookware?[]:['potA']),carrierId==='basketA'?'basketSmallA':'basketA'])delete doc.entities.objects[id];
   const carrier=doc.entities.objects[carrierId];carrier.position={x:13,y:3,z:0};
   doc.objectStorageAssignments=[{...assignment,target:{kind:'furniture',id:destId}}];
+  for(const id of ['zhen','zhou'])doc.residents[id].initial.knownObjectStorageAssignmentIds=[assignment.id];
   for(const id of ['cargo1','cargo2'])doc.entities.objects[id]=I.createIngredientObject({id,typeId:'A',containedBy:carrierId});
   const book=doc.entities.objects.bookA;delete book.position;delete book.supportId;book.containedBy=carrierId;
   if(partial){
