@@ -257,11 +257,11 @@ function eventAncestors(st,id,visited=new Set()){
   const completion=st.events.find(x=>x.data?.action==='cookMeal'&&x.data?.phase==='complete');
   assert.equal(st.objects.ingredientA1,undefined);
   const cooked=st.objects[completion.data.mealId],pot=st.objects[completion.data.potId];
-  assert.equal(cooked.meal.edibleMassGrams,300);
+  assert.equal(cooked.meal.edibleMassGrams,600);
   assert.equal(cooked.containedBy,pot.id);
   assert.equal(cooked.position,undefined);assert.equal(cooked.supportId,undefined);
   assert.equal(O.objectStorageStatus(st,pot).count,1);
-  assert.ok(Math.abs(O.objectStorageStatus(st,pot).volumeCubicMeters-.0003)<1e-12);
+  assert.ok(Math.abs(O.objectStorageStatus(st,pot).volumeCubicMeters-.0006)<1e-12);
   assert.equal(F.isServingPlate(pot),false);
   assert.equal(F.isServingSource(st,cooked),true);
   assert.equal(SP.interactionGeometry(st,{kind:'object',id:cooked.id},a,'serve').mode,'exposedMealCookwareReach');
@@ -288,11 +288,11 @@ function eventAncestors(st,id,visited=new Set()){
   until(()=>servingEvents(st).length===1,80);
   const event=servingEvents(st)[0];
   assert.equal(event.data.servedGrams,120);
-  assert.equal(event.data.remainingSourceGrams,180);
+  assert.equal(event.data.remainingSourceGrams,480);
   assert.equal(event.data.sourceContainerId,pot.id);
   assert.equal(cooked.containedBy,pot.id);
   assert.equal(O.objectStorageStatus(st,pot).count,1);
-  assert.ok(Math.abs(O.objectStorageStatus(st,pot).volumeCubicMeters-.00018)<1e-12);
+  assert.ok(Math.abs(O.objectStorageStatus(st,pot).volumeCubicMeters-.00048)<1e-12);
   assert.ok(eventAncestors(st,event.id).has(completion.id),'Serving must cite the real Cooking completion');
   assert.equal(a.held,plate.id,'Cooking → Serving still uses canonical Agent held');
   until(()=>intakeEvents(st).length>0,120);

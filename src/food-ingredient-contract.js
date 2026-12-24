@@ -3,7 +3,7 @@
   const VERSION='food-ingredient-v1',S=window.SimObjectStorageVolume;
   if(S?.VERSION!=='object-storage-volume-v1')throw new Error('Ingredient requires canonical physical-volume calculator.');
   const TYPES=Object.freeze({
-    A:Object.freeze({id:'A',name:'食材 A',defaultMassGrams:300,defaultDensityKgPerM3:1000})
+    A:Object.freeze({id:'A',name:'食材 A',defaultMassGrams:600,defaultDensityKgPerM3:1000})
   });
   const isRecord=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
   const positiveGrams=value=>Number.isSafeInteger(value)&&value>0;

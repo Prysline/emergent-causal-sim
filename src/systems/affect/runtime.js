@@ -19,7 +19,8 @@
     return f;
   }
   function normalizeAffectState(st){for(const a of Object.values(st?.agents||{}))normalizeAgentAffect(a,st?.tick||0);return st;}
-  function shrink(v,factor,signed=false){const raw=(Number(v)||0)*factor;if(Math.abs(raw)<=EPSILON)return 0;const next=round(raw);return signed?clamp(next,-1,1):clamp(next,0,1);}
+  // Rounding must not cancel a small per-tick decay, or a faint affect would never clear.
+  function shrink(v,factor,signed=false){const raw=(Number(v)||0)*factor;if(Math.abs(raw)<=EPSILON)return 0;let next=round(raw);if(Math.abs(next)>=Math.abs(v))next=round(v-Math.sign(v)*.001);return signed?clamp(next,-1,1):clamp(next,0,1);}
   function decayAgentAffect(a,nextTick){
     const f=normalizeAgentAffect(a,Math.max(0,nextTick-1));f.valence=shrink(f.valence,DECAY.valence,true);f.activation=shrink(f.activation,DECAY.activation,false);f.frustration=shrink(f.frustration,DECAY.frustration,false);f.lastDecayTick=nextTick;if(f.valence===0&&f.activation===0&&f.frustration===0)f.source=null;return f;
   }

@@ -1,6 +1,6 @@
 (() => {
-  const E=window.SimEngine,C=window.SimFoodCooking,P=window.SimPerception,SP=window.SimSpatial,F=window.SimFood;
-  if(!E?.registerDecisionOptionProvider||C?.VERSION!=='food-cooking-v5-input-event'||!P?.classifyObjectPointVisualAvailability||!P?.lacksVisualPoseEnvelopeForSupportedLocomotion||!SP?.bestInteractionPositionResult||!F?.isExposedCookingMealContainer||!C?.cookwareAcceptsInputVolume)throw new Error('Cooking runtime requires canonical Engine, Food, Perception and Spatial contracts.');
+  const E=window.SimEngine,C=window.SimFoodCooking,P=window.SimPerception,SP=window.SimSpatial,F=window.SimFood,TIME=window.SimWorld?.TIME;
+  if(!TIME?.isToday||!E?.registerDecisionOptionProvider||C?.VERSION!=='food-cooking-v5-input-event'||!P?.classifyObjectPointVisualAvailability||!P?.lacksVisualPoseEnvelopeForSupportedLocomotion||!SP?.bestInteractionPositionResult||!F?.isExposedCookingMealContainer||!C?.cookwareAcceptsInputVolume)throw new Error('Cooking runtime requires canonical Engine, Food, Perception and Spatial contracts.');
   // Opt-in observation of actual initial-provider branches. No state, route or RNG query.
   let foodCandidateDiagnosticSink=null,activeFoodCandidateTrace=null;
   function setFoodCandidateDiagnosticSink(sink){
@@ -469,7 +469,7 @@
     if(E.candidateFeasibilityTracing?.())noteFoodDetail('supply.shortageWitness',{targetIds:empty.map(x=>x.containerId)});
     const options=[];
     for(const sourceId of [...a.knownOffMapIngredientSourceIds].sort()){
-      if(a.offMapIngredientExperiences.some(x=>x.sourceId===sourceId&&x.status==='exhausted')){noteFoodCandidateRejection('supply.knownSourceExhausted');continue;}
+      if(a.offMapIngredientExperiences.some(x=>x.sourceId===sourceId&&x.status==='exhausted'&&TIME.isToday(st,x.observedTick))){noteFoodCandidateRejection('supply.knownSourceExhausted');continue;}
       const source=st.offMapIngredientSources?.[sourceId];
       if(!source)throw new Error('Unresolved known physical supply source: '+sourceId);
       const exit=SP.getExit(st,source.exitId);
@@ -701,6 +701,8 @@
     if(a.kind!=='human'){noteFoodDetail('chain.actorIneligible');return null;}
     if(!(a.needs?.hunger>0)){noteFoodDetail('chain.noPositiveHunger');return null;}
     if(options.some(x=>x.id==='eat')){noteFoodDetail('chain.directEatAvailable');return null;}
+    const rootMotive=E.baseUtilityForAction(a,'eat');
+    if(!(rootMotive>0)){noteFoodDetail('chain.belowHungerStart');return null;}
     const rootId='hunger:satisfyHunger',nodes=[],rootAlternatives=[],stored=[],carried=[],storageInfo=[],equipmentInfo=[];
     const branch=(id,alternatives)=>({id,availability:'unmet',alternatives});
     let downstream;
@@ -734,7 +736,7 @@
     rootAlternatives.push(...equipmentInfo);
     if(!rootAlternatives.length){noteFoodDetail('chain.noFoodCandidate');return null;}
     nodes.push(branch(rootId,rootAlternatives));
-    return {rootId,rootMotive:E.baseUtilityForAction(a,'eat'),pressure:a.needs.hunger,nodes};
+    return {rootId,rootMotive,pressure:a.needs.hunger,nodes};
   }
   E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;

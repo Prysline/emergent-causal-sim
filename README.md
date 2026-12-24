@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.98.0 — Daily Life Balance
+
+One tick is now one simulated minute, so a day is 1,440 ticks. Time-based needs, recovery, decay and memory lifetimes convert through `SimWorld.TIME` and keep their per-hour behaviour; Action durations stay in ticks. A Meal relieves 0.2 Hunger per gram (60 for a 300 g serving). Ingredient A defaults to 600 g, and Cooking yields one Meal of 300 g standard servings. World Authoring v34 adds an optional `dailyRestockUnits` per off-map source; the default source starts at six units and refills to six at midnight. An exhausted-source experience only blocks trips on the same day. Eating starts from Hunger 50 and Human water drinking from Thirst 30; social contact has no start threshold. Petting never lowers a Human's social need below 40, and its trait-driven appeal drops to zero after petting and recovers over 120 minutes, for asleep and awake animals alike. Affect decay always moves at least one rounding step, so a faint affect still clears on the shorter tick. See `docs/daily-life-balance.md`.
+
 ## 11.97.0 — Food Supply Quantity
 
 An autonomous physical supply trip now restocks towards six whole Ingredients instead of one. The quantity is six minus the units in the actor's own recent memory, limited by the carrier's known free volume; a smaller carrier brings fewer units and is rejected only when not even one fits. Live home stock and live source stock are never read. When to leave, needs limits, pickup inspection, acquisition, return, unloading and causal records are unchanged: an exhausted source, a needs limit or actual volume still ends acquisition early with the units already obtained. Explicit physical supply and legacy Resource supply are unaffected. Physical Replenishment advances to v8; other generations are unchanged. Source recovery, household-size targets and multi-unit Cooking batches remain out of scope. See `docs/food-r4b-autonomous-supply.md`.
@@ -59,7 +63,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.97.0-food-supply-quantity`。
+目前 runtime marker：`11.98.0-daily-life-balance`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
@@ -101,7 +105,7 @@ Object Storage Volume R2（current）：單一 `SimObjectStorageVolume` 從 Ingr
 
 Historical Movable Object Containment v1：普通 Object 繼續使用唯一 `containedBy` 關係，可指向明確 opt-in 的可攜 Object 容器；容器不保存第二份子物件清單。既有 Spatial、Object Handling、Engine、Resources、Inspector 共同消費此狀態，並以 `objectStorage.maxItems / maxMassKg` 和已確立的普通 Object `handling.massKg` 做有界承載／派生負重。Food／Meal 的質量適配、巢狀容器與散落物理維持後續 Gate。詳見 [`docs/movable-object-containment.md`](docs/movable-object-containment.md)。
 
-Food v1 Slice F0：ready-to-eat Meal Object 以公克為唯一剩餘可食庫存；既有 `eat` Action 每有效 tick 攝取最多 50g，按真實攝取量降低 Hunger（0.08/g），與 legacy `contents.food` Resource amount 嚴格分離。詳見 [`docs/food-v1-f0.md`](docs/food-v1-f0.md)。
+Food v1 Slice F0：ready-to-eat Meal Object 以公克為唯一剩餘可食庫存；既有 `eat` Action 每有效 tick 攝取最多 50g，按真實攝取量降低 Hunger（0.2/g），與 legacy `contents.food` Resource amount 嚴格分離。詳見 [`docs/food-v1-f0.md`](docs/food-v1-f0.md)。
 
 前一個 release 建立 Character Traits Foundation v1 Slice A：`character-traits-v1` 統一既有稀疏特質、型別與範圍驗證、read-time default，以及 Engine／Deliberation／Appraisal consumer。World Authoring 升為 `world-authoring-v19`；`careful` 缺值統一使用原 precision 路徑的 `.55`，原有居民的 authored 值不變。未新增 Trait、Need、活動或第二套決策 authority。詳見 [`docs/character-traits.md`](docs/character-traits.md)。
 

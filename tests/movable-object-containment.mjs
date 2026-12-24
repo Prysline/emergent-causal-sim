@@ -21,7 +21,7 @@ for(const [id,massKg,volume] of [['cargoA',.5,.009],['cargoB',.75,.01],['cargoC'
 assert.equal(A.validateAuthoring(authored).ok,true,A.validateAuthoring(authored).errors.map(i=>i.code).join(', '));
 assert.deepEqual(A.parseAuthoringJSON(A.serializeAuthoring(authored)).entities.objects.basketA.objectStorage,authored.entities.objects.basketA.objectStorage);
 assert.equal(S.physicalVolumeCubicMeters(authored.entities.objects.cargoA),.009);
-assert.equal(S.physicalVolumeCubicMeters(authored.entities.objects.ingredientA1),.0003);
+assert.equal(S.physicalVolumeCubicMeters(authored.entities.objects.ingredientA1),.0006);
 assert.equal(S.physicalVolumeCubicMeters(authored.entities.objects.readyMealF0),.0003);
 
 function invalid(mutate,code){

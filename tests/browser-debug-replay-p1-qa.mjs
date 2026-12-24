@@ -97,7 +97,7 @@ try{
 
   await reset();
   await setRun('time','12:10');
-  await waitRunComplete(5);
+  await waitRunComplete(10);
   const toTime=await snapshot();
   assert.equal(toTime.day,1);
   assert.equal(toTime.minute,12*60+10);
@@ -105,10 +105,11 @@ try{
 
   await reset();
   await setRun('time','12:03');
-  await page.waitForTimeout(50);
-  const invalidTime=await snapshot();
-  assert.equal(invalidTime.tick,0,'an unreachable simulation time must not execute any tick');
-  assert.match(invalidTime.status,/無法.*精確抵達/,'unreachable simulation time must be rejected explicitly instead of rounded');
+  await waitRunComplete(3);
+  const oddTime=await snapshot();
+  assert.equal(oddTime.minute,12*60+3,'a one-minute clock must reach every requested minute exactly');
+
+  await reset();
 
   await page.fill('#debugRunValue','0');
   await page.selectOption('#debugRunMode','tick');
@@ -137,7 +138,7 @@ try{
 
   assert.deepEqual(pageErrors,[],'Debug Replay P1 QA must have no page errors');
   assert.deepEqual(consoleErrors,[],'Debug Replay P1 QA must have no console errors');
-  const report={run25:{tick:run25.tick,rng:run25.rng},toTick:{tick:toTick.tick},toTime:{day:toTime.day,minute:toTime.minute},invalidTime:{tick:invalidTime.tick,status:invalidTime.status},cancelled:{tick:cancelled.tick},step10:{tick:step10.tick},pageErrors,consoleErrors};
+  const report={run25:{tick:run25.tick,rng:run25.rng},toTick:{tick:toTick.tick},toTime:{day:toTime.day,minute:toTime.minute},oddTime:{tick:oddTime.tick,minute:oddTime.minute},cancelled:{tick:cancelled.tick},step10:{tick:step10.tick},pageErrors,consoleErrors};
   fs.writeFileSync(outDir+'/result.json',JSON.stringify(report,null,2));
   await page.screenshot({path:outDir+'/debug-replay-p1.png',fullPage:true});
   console.log('Debug Replay P1 browser QA: Run N + target tick/time + exact rejection + cancellation parity ok');

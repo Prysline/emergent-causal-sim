@@ -78,7 +78,7 @@
       id:mealId,name:'料理餐點',icon:'🍲',portable:false,canEatFrom:true,
       containedBy:pot.id,
       interactions:{eatFrom:{mode:'supportReach'}},
-      meal:{edibleMassGrams:mealMassGrams,standardServingMassGrams:mealMassGrams,densityKgPerM3:ingredient.ingredient.densityKgPerM3}
+      meal:{edibleMassGrams:mealMassGrams,standardServingMassGrams:Math.min(F.STANDARD_SERVING_MASS_GRAMS,mealMassGrams),densityKgPerM3:ingredient.ingredient.densityKgPerM3}
     };
     F.assertMeal(meal);
     if(!F.isCookingMealContainer(pot))return {completed:false,reason:'invalid-meal-container'};

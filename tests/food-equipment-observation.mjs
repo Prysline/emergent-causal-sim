@@ -168,7 +168,7 @@ function unloadingWitness(){
   // query-only time-boundary fixture (restore the tick before actual execution).
   const tick=st.tick;
   try{
-    st.tick+=32;
+    st.tick+=K.FRESH_TICKS;
     const stale=(E.physicalUnloadingOption(st,a,{enumerate:true})||[]).map(x=>({...x,decisionProviderId:'food.physicalUnloading'}));
     assert.ok(stale.some(x=>x.id==='inspectContainer'&&x.needChainScore.effect==='cargoInformation'));
     assert.ok(!stale.some(x=>x.id==='transferContainedObjects'));

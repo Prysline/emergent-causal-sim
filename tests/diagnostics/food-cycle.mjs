@@ -135,9 +135,9 @@ function observeSleepRecovery(before){
   const same=p?.kind==='sleep'&&p.phase==='sleeping'&&p.started===b.started;
   const end=same?{sleepTicks:p.sleepTicks,sleepNeed:a.needs.sleepNeed,fatigue:a.needs.fatigue}:wake?.data;
   if(end?.sleepTicks===b.ticks+1){
-   const row={tick:st.tick,actor:b.actor,started:b.started,step:end.sleepTicks,minutes:2,sleepNeedRecovered:b.sleepNeed-end.sleepNeed,fatigueRecovered:b.fatigue-end.fatigue,wakeEventId:wake?.id??null};
+   const row={tick:st.tick,actor:b.actor,started:b.started,step:end.sleepTicks,minutes:SimWorld.TIME.MINUTES_PER_TICK,sleepNeedRecovered:b.sleepNeed-end.sleepNeed,fatigueRecovered:b.fatigue-end.fatigue,wakeEventId:wake?.id??null};
    report.sleepLifecycle.recoverySteps.push(row);
-   const totals=report.sleepLifecycle.recovery[b.actor]??={steps:0,minutes:0,sleepNeed:0,fatigue:0};totals.steps++;totals.minutes+=2;totals.sleepNeed+=row.sleepNeedRecovered;totals.fatigue+=row.fatigueRecovered;
+   const totals=report.sleepLifecycle.recovery[b.actor]??={steps:0,minutes:0,sleepNeed:0,fatigue:0};totals.steps++;totals.minutes+=SimWorld.TIME.MINUTES_PER_TICK;totals.sleepNeed+=row.sleepNeedRecovered;totals.fatigue+=row.fatigueRecovered;
   }else if(!same&&!wake)report.sleepLifecycle.unresolved.push({tick:st.tick,actor:b.actor,started:b.started,priorSleepTicks:b.ticks,afterAction:p?.kind??null});
  }
 }

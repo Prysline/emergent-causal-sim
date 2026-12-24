@@ -132,7 +132,7 @@ function assertCargoUnloaded(st,a,carrier,ids){
 
 {
   const {st,a,carrier,ids}=supply('basketSmallA',3);
-  assert.ok(Math.abs(R.effectiveCarryLoad(st,{held:carrier.id})-1.5)<1e-12);
+  assert.ok(Math.abs(R.effectiveCarryLoad(st,{held:carrier.id})-2.4)<1e-12);
   const original={...a.position};a.position={x:1,y:2,z:0};
   assert.equal(E.inspectContainedObjects(a,carrier.id),null,'remote World contents are not an Agent observation');
   a.position=original;
