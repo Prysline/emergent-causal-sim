@@ -526,9 +526,12 @@ await page.click('[data-scene-type="furniture"][data-scene-id="diningTable"]');
 await page.click('[data-editor-action="delete-furniture"]');
 snapshot=await page.evaluate(()=>({session:window.SimWorldEditor.getSession(),document:window.SimWorldEditor.getDocument(),actions:document.querySelector('#selectionActions')?.textContent||''}));
 assert.ok(snapshot.document.furniture.diningTable,'referenced Furniture delete must be rejected');
-assert.ok(snapshot.session.operationIssues.some(issue=>issue.code==='furniture_delete_blocked'));
-assert.match(snapshot.actions,/legacyResourceMealTray/);
-assert.match(snapshot.actions,/supportId/);
+assert.equal(snapshot.session.pendingOperation?.kind,'resolve-delete-contents','Furniture with Objects must ask what happens to them');
+assert.ok(snapshot.session.pendingOperation.contents.some(item=>item.id==='legacyResourceMealTray'));
+assert.match(snapshot.actions,/物品留在原位置/);
+assert.match(snapshot.actions,/物品一起刪除/);
+await page.click('[data-editor-action="cancel-operation"]');
+assert.ok(await page.evaluate(()=>window.SimWorldEditor.getDocument().furniture.diningTable),'cancel keeps the Furniture');
 
 await page.click('[data-entity-type="resident"][data-entity-id="orange"]');
 snapshot=await page.evaluate(()=>({session:window.SimWorldEditor.getSession(),selectionText:document.querySelector('#selectionSummary')?.textContent||''}));

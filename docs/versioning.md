@@ -168,7 +168,7 @@ Current relevant markers：
 - Character Traits：`character-traits-v1`
 - World Authoring：`world-authoring-v30`
 - World Editor Resource-container / Source presets：`editor-container-source-authoring-v3`
-- World Editor Ordinary Object templates：`editor-ordinary-object-authoring-v4`
+- World Editor Ordinary Object templates：`editor-ordinary-object-authoring-v5`
 - Food Meal / Serving：`food-v4-contained-meal`
 - Food Ingredient：`food-ingredient-v1`
 - Furniture Catalog：`furniture-definitions-v16-dish-rack`

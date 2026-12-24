@@ -21,7 +21,7 @@ assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION,'Object contain
 assert.equal(D.VERSION,'furniture-definitions-v16-dish-rack');
 assert.equal(SP.PICKUP_INTERACTION_VERSION,'pickup-interaction-v3-movable-containment');
 assert.equal(SP.OBSERVABILITY_VERSION,'11.58.0-spatial-containment-observability');
-assert.equal(globalThis.SimEditorOrdinaryObjectAuthoring.VERSION,'editor-ordinary-object-authoring-v4');
+assert.equal(globalThis.SimEditorOrdinaryObjectAuthoring.VERSION,'editor-ordinary-object-authoring-v5');
 assert.equal(A.DEFAULT_WORLD_AUTHORING.entities.objects.bookA.containedBy,undefined,'default readable book must not start inside a Bookshelf');
 assert.equal(Object.values(A.DEFAULT_WORLD_AUTHORING.entities.objects).some(object=>object.containedBy),false,'default map must not ship with pre-contained Objects');
 

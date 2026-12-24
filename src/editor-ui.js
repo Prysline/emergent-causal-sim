@@ -32,7 +32,7 @@
     object_missing:'找不到指定的物件。',
     object_move_target_invalid:'物件的新位置無效。',
     support_choice_invalid:'承載關係選擇無效。',
-    support_choice_required:'此位置有多種承載方式，請明確選擇地面或家具。',
+    support_choice_required:'此位置有不只一種放法，請選擇要放在哪裡。',
     furniture_create_target_invalid:'新家具的位置無效。',
     furniture_duplicate_target_invalid:'家具副本的位置無效。',
     resident_missing:'找不到指定的居民。',
@@ -318,7 +318,7 @@
     for(const [id,door] of Object.entries(authored.doors||{}))push('door',id,door,doorScenePosition(door),'🚪','結構 · 門');
     for(const [id,exit] of Object.entries(authored.exits||{}))push('exit',id,exit,exit.access,'↗','世界出口');
     for(const [id,object] of Object.entries(authored.entities?.objects||{})){
-      const container=object.containedBy&&resolvedFurniture(object.containedBy),position=object.position||furniturePosition(container);
+      const container=object.containedBy&&resolvedFurniture(object.containedBy),position=object.position||furniturePosition(container)||authored.entities.objects[object.containedBy]?.position;
       push('object',id,object,position,object.icon||'◈',object.resourceContainer===true?'物件 · Resource Container':'物件',{mapVisible:!object.containedBy});
     }
     for(const [id,source] of Object.entries(authored.entities?.sources||{}))push('source',id,source,source.position,source.icon||'◆','物件 · 資源源頭');
@@ -466,14 +466,14 @@
     if(operation.kind==='move-object'){
       const result=M.moveObject(authored,{entityType:operation.entityType,entityId:operation.entityId,target});
       if(!result.ok&&result.issues?.some(item=>item.code==='support_choice_required')){
-        pendingOperation={kind:'resolve-object-support',entityType:operation.entityType,entityId:operation.entityId,target:cloneUi(target),candidates:cloneUi(result.meta?.candidates||[])};
+        pendingOperation={kind:'resolve-object-support',entityType:operation.entityType,entityId:operation.entityId,target:cloneUi(target),candidates:cloneUi(result.meta?.candidates||[]),containers:cloneUi(result.meta?.containers||[]),nestingUnsupported:result.meta?.nestingUnsupported===true};
         operationIssues=cloneUi(result.issues||[]);
         lastOperationMeta=cloneUi(result.meta||null);
-        setMessage('此位置同時可視為地面或家具承載面；請明確選擇承載關係。');
+        setMessage('此位置有不只一種放法；請選擇要放在哪裡。');
         render();
         return true;
       }
-      commitMutation(result,{message:result.ok?'已移動物件。':'',select:result.ok?{type:operation.entityType,id:operation.entityId}:null});
+      commitMutation(result,{message:result.ok?(result.meta?.nestingUnsupported?`已移動物件。${NESTING_NOTE}`:'已移動物件。'):'',select:result.ok?{type:operation.entityType,id:operation.entityId}:null});
       return true;
     }
     if(operation.kind==='move-resident'){
@@ -489,12 +489,31 @@
     const operation=pendingOperation;
     if(operation?.kind!=='resolve-object-support')return;
     const result=M.moveObject(authored,{entityType:operation.entityType,entityId:operation.entityId,target:operation.target,supportChoice});
-    commitMutation(result,{message:result.ok?(supportChoice.kind==='floor'?'已移到地面。':`已移到家具承載面 ${supportChoice.furnitureId}。`):'',select:result.ok?{type:operation.entityType,id:operation.entityId}:null});
+    commitMutation(result,{message:result.ok?(supportChoice.kind==='floor'?'已移到地面。':supportChoice.kind==='container'?`已放進 ${ownerName(supportChoice.containerId)}。`:`已移到家具承載面 ${supportChoice.furnitureId}。`):'',select:result.ok?{type:operation.entityType,id:operation.entityId}:null});
   }
 
-  function deleteSelectedFurniture(furnitureId){
-    const result=M.deleteFurniture(authored,{furnitureId});
+  const NESTING_NOTE='能裝東西的物品（例如杯子、盤子、籃子）不能再放進其他收納處。';
+  function ownerName(id){return resolvedFurniture(id)?.name||authored.entities?.objects?.[id]?.name||id;}
+  // Deleting something that still holds Objects waits for an explicit choice.
+  function askContentsChoice(ownerType,ownerId,result){
+    const contents=result.meta?.contentsChoice||[];
+    if(result.ok||!contents.length)return false;
+    pendingOperation={kind:'resolve-delete-contents',ownerType,ownerId,contents:cloneUi(contents)};
+    operationIssues=result.issues?.[0]?.code==='contents_release_no_room'?cloneUi(result.issues):[];
+    setMessage(`${ownerName(ownerId)}還有 ${contents.length} 件物品；請選擇怎麼處理。`);
+    render();
+    return true;
+  }
+  function deleteSelectedObject(objectId,contents=null){
+    const name=ownerName(objectId),result=M.deleteOrdinaryObject(authored,{objectId,contents});
     lastOperationMeta=cloneUi(result?.meta||null);
+    if(askContentsChoice('object',objectId,result))return;
+    commitMutation(result,{message:result.ok?`已移除物件 ${name}。`:''});
+  }
+  function deleteSelectedFurniture(furnitureId,contents=null){
+    const result=M.deleteFurniture(authored,{furnitureId,contents});
+    lastOperationMeta=cloneUi(result?.meta||null);
+    if(askContentsChoice('furniture',furnitureId,result))return;
     if(!result.ok){
       operationIssues=cloneUi(result.issues||[]);
       setMessage(result.issues?.[0]?.message||'刪除被拒絕。');
@@ -506,7 +525,8 @@
     pendingOperation=null;
     selection=null;
     if(selectedFurnitureId===furnitureId)selectedFurnitureId=Object.keys(authored.furniture||{})[0]||null;
-    setMessage(`已刪除家具 ${furnitureId}。`);
+    const released=result.meta?.removedStorageAssignments||0;
+    setMessage(`已刪除家具 ${furnitureId}。${released?`指定放在這裡的 ${released} 筆收納關係也已移除。`:''}`);
     render();
   }
 
@@ -786,7 +806,7 @@
         if(entry.type==='structure')details+=`<br>類型：<code>${esc(entry.entity.kind)}</code><br>下端：<code>(${esc(entry.entity.lower?.x)}, ${esc(entry.entity.lower?.y)}, ${esc(entry.entity.lower?.z)})</code><br>上端：<code>(${esc(entry.entity.upper?.x)}, ${esc(entry.entity.upper?.y)}, ${esc(entry.entity.upper?.z)})</code>${entry.entity.clearanceWidth!==undefined?`<br>淨寬：${esc(entry.entity.clearanceWidth)}m`:''}${entry.entity.clearanceHeight!==undefined?`<br>淨高：${esc(entry.entity.clearanceHeight)}m`:''}`;
         if(entry.type==='exit')details+=`<br>類型：<code>${esc(entry.entity.kind)}</code><br>邊界：<code>${esc(entry.entity.boundary?.z)} / ${esc(entry.entity.boundary?.id)}</code>`;
         if((entry.type==='object'||entry.type==='source')&&entry.entity.supportId)details+=`<br>承載家具：<code>${esc(entry.entity.supportId)}</code>`;
-        if(entry.type==='object'&&entry.entity.containedBy)details+=`<br>收納家具：<code>${esc(entry.entity.containedBy)}</code>`;
+        if(entry.type==='object'&&entry.entity.containedBy)details+=`<br>收納於：<code>${esc(entry.entity.containedBy)}</code>`;
         if(entry.type==='source'){
           const ports=(entry.entity.interactionPorts||[]).filter(port=>port?.position&&Array.isArray(port.affordances)&&port.affordances.includes('fill'));
           if(ports.length){
@@ -902,10 +922,12 @@
     let pendingMarkup='';
     if(pendingOperation){
       const operation=pendingOperation;
-      const labels={'create-furniture':'下一次點擊：建立家具','duplicate-furniture':'下一次點擊：放置家具副本','move-object':'下一次點擊：移動物件','resolve-object-support':'選擇物件承載關係','move-resident':'移動居民到自由位置','rebind-resident-slot':'重新綁定家具位置'};
+      const labels={'create-furniture':'下一次點擊：建立家具','duplicate-furniture':'下一次點擊：放置家具副本','move-object':'下一次點擊：移動物件','resolve-object-support':'選擇要放在哪裡','resolve-delete-contents':'選擇如何處理裡面的物品','move-resident':'移動居民到自由位置','rebind-resident-slot':'重新綁定家具位置'};
       pendingMarkup+=`<div class="pending-operation"><b>${esc(labels[operation.kind]||operation.kind)}</b>`;
       if(operation.kind==='resolve-object-support'){
-        pendingMarkup+=`<small>目標：<code>(${operation.target.x}, ${operation.target.y}, ${operation.target.z})</code></small><div class="action-row"><button type="button" data-editor-action="resolve-support" data-support-kind="floor">地面</button>${(operation.candidates||[]).map(candidate=>`<button type="button" data-editor-action="resolve-support" data-support-kind="furniture" data-support-id="${esc(candidate.id)}">家具承載：${esc(candidate.name||candidate.id)}</button>`).join('')}</div>`;
+        pendingMarkup+=`<small>目標：<code>(${operation.target.x}, ${operation.target.y}, ${operation.target.z})</code></small><div class="action-row"><button type="button" data-editor-action="resolve-support" data-support-kind="floor">地面</button>${(operation.candidates||[]).map(candidate=>`<button type="button" data-editor-action="resolve-support" data-support-kind="furniture" data-support-id="${esc(candidate.id)}">家具承載：${esc(candidate.name||candidate.id)}</button>`).join('')}${(operation.containers||[]).map(container=>`<button type="button" data-editor-action="resolve-support" data-support-kind="container" data-support-id="${esc(container.id)}" ${container.available?'':'disabled'}>放進：${esc(container.name)}${container.available?'':`（${esc(container.reason)}）`}</button>`).join('')}</div>${operation.nestingUnsupported?`<small>${esc(NESTING_NOTE)}</small>`:''}`;
+      }else if(operation.kind==='resolve-delete-contents'){
+        pendingMarkup+=`<small>${operation.contents.map(item=>`${esc(item.icon)} ${esc(item.name)}`).join('、')}</small><div class="action-row"><button type="button" data-editor-action="resolve-delete-contents" data-contents-choice="release">物品留在原位置</button><button type="button" class="danger-action" data-editor-action="resolve-delete-contents" data-contents-choice="delete">物品一起刪除</button></div><small>一起刪除時，物品裡面裝的東西也會刪除。</small>`;
       }else if(operation.kind==='move-resident'){
         const postures=M.listResidentFreePostures(authored,operation.residentId);
         const binding=M.residentBinding(authored,operation.residentId);
@@ -960,6 +982,8 @@
     }else if(entry?.type==='exit'){
       entityMarkup=`<small class="operation-note">世界出口是獨立 endpoint；邊界：<code>${esc(entry.entity.boundary?.id||'—')}</code> · 內側接入：<code>(${esc(entry.entity.access?.x)}, ${esc(entry.entity.access?.y)}, ${esc(entry.entity.access?.z??0)})</code></small>`;
     }
+    const owned=entry&&(entry.type==='furniture'||entry.type==='object')?M.listOwnedObjects(authored,entry.id):[];
+    if(owned.length)entityMarkup+=`<div class="owned-objects" data-owned-objects><b>裡面與檯面上的物品</b><div class="action-row">${owned.map(item=>`<button type="button" data-editor-action="select-owned-object" data-object-id="${esc(item.id)}">${esc(item.icon)} ${esc(item.name)}</button>`).join('')}</div><small class="operation-note">點選物品後，可用「移動物件」移出，或直接移除。</small></div>`;
     const metaMarkup=lastOperationMeta?`<div class="operation-meta">最近操作：<code>${esc(lastOperationMeta.operation||lastOperationMeta.phase||'result')}</code></div>`:'';
     host.innerHTML=pendingMarkup+cellMarkup+entityMarkup+issueMarkup+metaMarkup;
   }
@@ -1052,7 +1076,13 @@
     const action=button.dataset.editorAction;
     const entry=selection?.kind==='entity'?sceneEntry(selection.type,selection.id):null;
     if(action==='cancel-operation'){clearOperationState();lastOperationMeta=null;setMessage('');render();return;}
-    if(action==='resolve-support'){resolvePendingSupport(button.dataset.supportKind==='floor'?{kind:'floor'}:{kind:'furniture',furnitureId:button.dataset.supportId});return;}
+    if(action==='resolve-support'){resolvePendingSupport(button.dataset.supportKind==='floor'?{kind:'floor'}:button.dataset.supportKind==='container'?{kind:'container',containerId:button.dataset.supportId}:{kind:'furniture',furnitureId:button.dataset.supportId});return;}
+    if(action==='resolve-delete-contents'&&pendingOperation?.kind==='resolve-delete-contents'){
+      const {ownerType,ownerId}=pendingOperation,contents=button.dataset.contentsChoice;
+      if(ownerType==='furniture')deleteSelectedFurniture(ownerId,contents);else deleteSelectedObject(ownerId,contents);
+      return;
+    }
+    if(action==='select-owned-object'){selectSceneEntity('object',button.dataset.objectId);return;}
     if(action==='confirm-resident-rebind'){confirmResidentRebind();return;}
     if(action==='set-boundary'&&selection?.kind==='cell'){
       const kind=button.dataset.boundaryKind||null,boundaryId=button.dataset.boundaryId;
@@ -1087,7 +1117,7 @@
     if(action==='duplicate-furniture'&&entry.type==='furniture'){beginOperation({kind:'duplicate-furniture',furnitureId:entry.id},'複製家具：下一次點擊決定新副本位置。');return;}
     if(action==='delete-furniture'&&entry.type==='furniture'){deleteSelectedFurniture(entry.id);return;}
     if(action==='move-object'&&(entry.type==='object'||entry.type==='source')){beginOperation({kind:'move-object',entityType:entry.type,entityId:entry.id},'移動物件：下一次點擊決定新位置。');return;}
-    if(action==='delete-object'&&entry.type==='object'&&typeof M.deleteOrdinaryObject==='function'){const result=M.deleteOrdinaryObject(authored,{objectId:entry.id});commitMutation(result,{message:result.ok?`已移除物件 ${entry.id}。`:''});return;}
+    if(action==='delete-object'&&entry.type==='object'&&typeof M.deleteOrdinaryObject==='function'){deleteSelectedObject(entry.id);return;}
     if(action==='move-resident'&&entry.type==='resident'){
       const options=M.listResidentFreePostures(authored,entry.id);
       const current=entry.entity.initial?.posture?.kind;
