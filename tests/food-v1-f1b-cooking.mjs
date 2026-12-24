@@ -10,7 +10,7 @@ const SP=globalThis.SimSpatial,P=globalThis.SimPerception,V=globalThis.SimValida
 assert.equal(C.VERSION,'food-cooking-v5-input-event');
 assert.equal(I.VERSION,'food-ingredient-v1');
 assert.equal(F.VERSION,'food-v4-contained-meal');
-assert.equal(D.VERSION,'furniture-definitions-v15-storage-volume');
+assert.equal(D.VERSION,'furniture-definitions-v16-dish-rack');
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION);
 assert.equal(E.COOKING_VERSION,C.VERSION);
 assert.ok(E.EMERGENCY_PREEMPTIBLE.has('cookMeal'));

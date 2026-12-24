@@ -5,7 +5,7 @@
   const Base=window.SimWorldAuthoring,I=window.SimIngredient,F=window.SimFood;
   if(Base?.VERSION!=='world-authoring-v24'||I?.VERSION!=='food-ingredient-v1'||F?.VERSION!=='food-v4-contained-meal')
     throw new Error('Core Default World B requires World Authoring v24, Ingredient v1 and Food v2.');
-  const VERSION='world-authoring-v34',clone=Base.cloneAuthoring;
+  const VERSION='world-authoring-v35',clone=Base.cloneAuthoring;
   const p=(x,y)=>({x,y,z:0});
   function baseDocument(source){const out=clone(source||{});out.authoringSchema=Base.VERSION;return out;}
   function validateOffMapIngredientSources(source,errors){
@@ -99,7 +99,7 @@
       boundary:{z:0,id:'h:4,9'},access:p(4,8)}};
     doc.offMapIngredientSources={externalIngredientSupplyA:{id:'externalIngredientSupplyA',exitId:'frontExit',ingredientTypeId:'A',availableUnits:6,workTicksPerUnit:4,dailyRestockUnits:6}};
     const furniture={
-      stoveA:[12,2,'gas-stove'],counterA:[11,2,'kitchen-counter'],
+      stoveA:[12,2,'gas-stove'],counterA:[11,2,'kitchen-counter'],dishRackA:[9,2,'dish-rack-open'],
       diningTable:[11,5,'dining-table'],chairNW:[10,5,'chair-basic'],
       chairNE:[13,5,'chair-basic'],chairSW:[10,6,'chair-basic'],
       chairSE:[13,6,'chair-basic'],sofa:[3,6,'sofa-basic'],
@@ -162,10 +162,11 @@
     for(const [id,[x,y]] of Object.entries({
       zhen:[10,4],zhou:[5,7],orange:[8,7]
     }))doc.residents[id].initial.placement={mode:'exact',node:p(x,y)};
-    doc.objectStorageAssignments=[{id:'storage:ingredients',objectClass:'ingredient',target:{kind:'furniture',id:'pantryA'},mode:'contain'}];
+    doc.objectStorageAssignments=[{id:'storage:ingredients',objectClass:'ingredient',target:{kind:'furniture',id:'pantryA'},mode:'contain'},
+      ...['cupA','cupB'].map(objectId=>({id:'storage:'+objectId,objectId,target:{kind:'furniture',id:'dishRackA'},mode:'support'}))];
     for(const id of ['zhen','zhou']){
       doc.residents[id].initial.knownOffMapIngredientSourceIds=['externalIngredientSupplyA'];
-      doc.residents[id].initial.knownObjectStorageAssignmentIds=['storage:ingredients'];
+      doc.residents[id].initial.knownObjectStorageAssignmentIds=['storage:cupA','storage:cupB','storage:ingredients'];
     }
     return doc;
   }

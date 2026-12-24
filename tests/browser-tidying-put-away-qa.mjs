@@ -37,6 +37,10 @@ const result=await page.evaluate(()=>{
     Object.assign(agent.needs,{hunger:0,thirst:0,fatigue:0,sleepNeed:0,social:0,groomingNeed:0});
     if(agent.id!=='zhen')agent.offMap=true;
   }
+  // The book counts as left behind only after it was seen idle, so start from an old sighting.
+  const T=window.SimTidyingState,zhen=st.agents.zhen;
+  T.noteSeen(st,zhen,T.knownAssignments(st,zhen)[0],st.objects.bookA);
+  zhen.misplacedNotices['storage:bookA'].sinceTick-=180;
   const option=E.tidyingDecisionOption(st,st.agents.zhen);
   const optionId=option?.id||null;
   const step=document.getElementById('step');

@@ -1,5 +1,5 @@
 (() => {
-  const VERSION='furniture-definitions-v15-storage-volume';
+  const VERSION='furniture-definitions-v16-dish-rack';
   const local=(x,y,z=0)=>({x,y,z});
   const clone=value=>JSON.parse(JSON.stringify(value));
   const isRecord=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -92,6 +92,15 @@
       spatial:{solids:[
         {key:'body',bounds:{x:.08,y:.08,z:0,width:.84,depth:.84,height:.82},
           faces:{top:{supportsBodyOccupancy:true,surfaceKey:'countertop',surfaceLabel:'廚房工作檯面'}}}
+      ]}
+    },
+    'dish-rack-open':{
+      id:'dish-rack-open',name:'餐具架',icon:'▥',kind:'rack',
+      orientationSemantics:'frame',supportsObjects:true,
+      footprint:[local(0,0)],displayOffset:local(0,0),slots:[],
+      spatial:{solids:[
+        {key:'body',bounds:{x:.08,y:.08,z:0,width:.84,depth:.84,height:.82},
+          faces:{top:{supportsBodyOccupancy:true,surfaceKey:'rack',surfaceLabel:'餐具架檯面'}}}
       ]}
     },
     'cabinet-tall':{

@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.99.0 — Cup Put-away
+
+The default home gains an open dish rack (`dish-rack-open`) at `(9,2)`, and both cups belong on it. World Authoring v35 lets an Object's storage assignment use `mode:'support'` with object-supporting Furniture; `contain` is unchanged. Put-away no longer has a fixed score. Each resident privately remembers where they last saw an assigned Object out of place, since when, and whether they left it there. After 60 simulated minutes in the same place the wish to tidy appears, and it peaks at 180 minutes. It is `48 × tidiness`, multiplied by `tidiness` again for an Object someone else left, minus the walking cost. `tidiness` is a new unit trait (default 0.5; zhen 0.8, zhou 0.3). A cup holding less than one sip (4 units) counts as empty; the remainder stays in the cup, because residents cannot rinse yet.
+
 ## 11.98.1 — Reachable Floor Placement
 
 When no support is within contact, a released Object now goes to the nearest Floor cell that the actor can touch and pick it up from again. An actor on a Slot uses that Slot's approach cells, so an Object released on a dining chair no longer lands under the chair, where nobody could reach it. Without any such cell the actor's own Floor cell is still used, so a release never fails. Accidental drops keep landing on the current cell. A failed `putAwayObject` is remembered by that resident for 60 simulated minutes before the same storage assignment is offered again; other residents and other assignments are unaffected. Nearby Placement v7 and Tidying v2 mark the changed interfaces. World Authoring is unchanged.
@@ -67,7 +71,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.98.1-reachable-floor-placement`。
+目前 runtime marker：`11.99.0-cup-put-away`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
@@ -87,7 +91,7 @@ Current B Food / Legacy Resource isolation：正式 `DEFAULT_WORLD_AUTHORING` �
 
 Current Logistics carrier drop integration：Engine 在 completed movement edge 的 `containerDrop` canonical consequence 後，對仍依賴該 carrier 的 `restockContainer` / `externalSupply` 即時呼叫原有 `abortAction`、清理 reservations，並由 existing afterTick Intent reconciliation 收束 actionBound Intent；`abort` Event 引用原 `containerDrop` Event。Spatial nearby intentional release、Resources handling risk / accidental drop placement、其他 Action 與 Runtime Hook 排序不變。
 
-Core Default World B（正式預設場景）：`src/core-default-world-authoring.js` 最後一層將 Food v24 Authoring 組成唯一 `world-authoring-v34` 預設；16×10 公共／私人分區住宅的 geometry、Ingredient A、Cooking 和普通 Serving plates 沿用 B 原有契約。正式 Food truth 只來自 Ingredient/Meal Objects；舊 Resource Food models 已移出 B 但於 base Legacy 情境保留，舊模型使用 `legacyResource*` ID。本場景不屬於 WORLD 001，不宣稱後續供應鏈已完成。
+Core Default World B（正式預設場景）：`src/core-default-world-authoring.js` 最後一層將 Food v24 Authoring 組成唯一 `world-authoring-v35` 預設；16×10 公共／私人分區住宅的 geometry、Ingredient A、Cooking 和普通 Serving plates 沿用 B 原有契約。正式 Food truth 只來自 Ingredient/Meal Objects；舊 Resource Food models 已移出 B 但於 base Legacy 情境保留，舊模型使用 `legacyResource*` ID。本場景不屬於 WORLD 001，不宣稱後續供應鏈已完成。
 
 Current Meal Serving & Physical Transfer v1：`SimFood` 是 fully edible Meal grams 的唯一 mass owner，原子分裝使用 `meal.edibleMassGrams`；`Object.containedBy` 指向普通可攜餐盤或合法料理容器，Object Handling 以該 grams 的唯讀 kg projection 負責 carried load，Storage 容量則由同一 Meal 的 grams／有效密度導出 physical volume，不另建 `handling.massKg`。Spatial `eatFrom` 及 Object point visibility 對已合法觀察的外露餐盤或料理容器內 Meal 提供受控接觸；其他 contained cargo 保持 hidden。Engine `eat` 利用既有 Action / pickup / movement / nearby placement / per-tick `eatingMeal`，Serving Event 引用原 Meal 與 Cooking Event；legacy `contents.food`、Resource serving 與 D2 不變；此 Serving 切片當時未改 Default World，後續由獨立的 B Authoring 層更新。Introduced-in markers：Food `food-v2-meal-serving`、Object Handling `object-handling-v3-meal-mass-projection`、Perception Visual Availability `perception-visual-availability-v4-exposed-meal`、World Authoring `world-authoring-v24`；目前正式 World Authoring 已另進至 v25，Cooking／Resources generation 不假升版。詳見 [`food-meal-serving.md`](food-meal-serving.md)。
 

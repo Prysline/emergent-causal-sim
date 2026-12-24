@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.99.0 — Cup Put-away
+
+The default home gains an open dish rack (`dish-rack-open`) at `(9,2)`, and both cups belong on it. World Authoring v35 lets an Object's storage assignment use `mode:'support'` with object-supporting Furniture; `contain` is unchanged. Put-away no longer has a fixed score. Each resident privately remembers where they last saw an assigned Object out of place, since when, and whether they left it there. After 60 simulated minutes in the same place the wish to tidy appears, and it peaks at 180 minutes. It is `48 × tidiness`, multiplied by `tidiness` again for an Object someone else left, minus the walking cost. `tidiness` is a new unit trait (default 0.5; zhen 0.8, zhou 0.3). A cup holding less than one sip (4 units) counts as empty; the remainder stays in the cup, because residents cannot rinse yet.
+
 ## 11.98.1 — Reachable Floor Placement
 
 When no support is within contact, a released Object now goes to the nearest Floor cell that the actor can touch and pick it up from again. An actor on a Slot uses that Slot's approach cells, so an Object released on a dining chair no longer lands under the chair, where nobody could reach it. Without any such cell the actor's own Floor cell is still used, so a release never fails. Accidental drops keep landing on the current cell. A failed `putAwayObject` is remembered by that resident for 60 simulated minutes before the same storage assignment is offered again; other residents and other assignments are unaffected. Nearby Placement v7 and Tidying v2 mark the changed interfaces. World Authoring is unchanged.
@@ -67,7 +71,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.98.1-reachable-floor-placement`。
+目前 runtime marker：`11.99.0-cup-put-away`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
