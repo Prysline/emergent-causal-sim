@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.98.1 — Reachable Floor Placement
+
+When no support is within contact, a released Object now goes to the nearest Floor cell that the actor can touch and pick it up from again. An actor on a Slot uses that Slot's approach cells, so an Object released on a dining chair no longer lands under the chair, where nobody could reach it. Without any such cell the actor's own Floor cell is still used, so a release never fails. Accidental drops keep landing on the current cell. A failed `putAwayObject` is remembered by that resident for 60 simulated minutes before the same storage assignment is offered again; other residents and other assignments are unaffected. Nearby Placement v7 and Tidying v2 mark the changed interfaces. World Authoring is unchanged.
+
 ## 11.98.0 — Daily Life Balance
 
 One tick is now one simulated minute, so a day is 1,440 ticks. Time-based needs, recovery, decay and memory lifetimes convert through `SimWorld.TIME` and keep their per-hour behaviour; Action durations stay in ticks. A Meal relieves 0.2 Hunger per gram (60 for a 300 g serving). Ingredient A defaults to 600 g, and Cooking yields one Meal of 300 g standard servings. World Authoring v34 adds an optional `dailyRestockUnits` per off-map source; the default source starts at six units and refills to six at midnight. An exhausted-source experience only blocks trips on the same day. Eating starts from Hunger 50 and Human water drinking from Thirst 30; social contact has no start threshold. Petting never lowers a Human's social need below 40, and its trait-driven appeal drops to zero after petting and recovers over 120 minutes, for asleep and awake animals alike. Affect decay always moves at least one rounding step, so a faint affect still clears on the shorter tick. See `docs/daily-life-balance.md`.
@@ -63,7 +67,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.98.0-daily-life-balance`。
+目前 runtime marker：`11.98.1-reachable-floor-placement`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 
@@ -295,7 +299,7 @@ Current `supportsObjects:true` Furniture 必須恰好有一個 canonical support
 - 只考慮 `supportsObjects:true` 且能解析到唯一 canonical support Surface 的 Furniture。
 - v2 延續既有 placement algorithm，不建立新的 move-to-place action；候選必須是 Agent **目前所在 node 已可依既有 `supportContactNodes(...)` 接觸**的 Surface，避免把物件瞬移到幾步外的家具。
 - 同一目前可接觸 Surface 內，以 actor 與 Surface cell 的 locality 排序，之後用 stable `supportId / surfaceId / nodeKey` tie-break；不加入 personality、habit、home、housekeeping 或 furniture preference。
-- winner 寫 held Object 的 `position + supportId` 並清除 `Agent.held`；沒有合法 winner 時寫 actor current canonical Floor node並保持無 `supportId`。
+- winner 寫 held Object 的 `position + supportId` 並清除 `Agent.held`；沒有合法 winner 時寫 actor 目前碰得到、之後也拿得到的最近 Floor node（坐在 Slot 上時取該 Slot 的 approach node），都沒有才用 actor current canonical Floor node，並保持無 `supportId`。
 - accidental movement `containerDrop` 是另一條 handling consequence authority，仍落在 completed-edge current node，不經 nearby placement。
 
 Engine 的一般 `releaseHeld()`、Deliberation soft reconsideration、replanning interruption 與 Human social soft-reconsideration 都委派同一 `releaseHeldObjectNearby(...)` helper；ordinary Object 與 Resource-container Object 因此共享即時 lifecycle release；B2 Physical Meal Serving `placeMealDish` 則是明確、有限的主動接近後放置，不將一般 cleanup 改為移動。Accidental movement `containerDrop` 仍是 Resources-owned intentionally-distinct consequence path，只適用具有 Resource-container handling capability 的 held Object。

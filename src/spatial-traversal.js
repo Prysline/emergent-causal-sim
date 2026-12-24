@@ -743,6 +743,15 @@
     if(target.surfaceId===FLOOR)return floorReachNodes(st,target,agent);
     const sameSurface=surfaceLocalReachNodes(st,target,agent),cross=agent?.kind==='human'?crossSurfaceContactNodes(st,target,agent,'default'):[];return dedupeNodes(st,[...sameSurface,...cross]);
   }
+  // Floor cells this actor could touch from the current stance and later pick an Object up from.
+  // A Slot (for example a chair) reaches its own approach cells; other stances reach local floor contacts.
+  function reachableFloorPlacementNodes(st,agent){
+    const here=nodeForAgent(st,agent),own=here&&normalizeNode(st,localPos(here.x,here.y,zOf(here)),FLOOR);if(!own)return [];
+    const slotId=agent.posture?.slotId,contacts=slotId?slotApproachNodes(st,slotId,agent,'walk'):floorReachNodes(st,own,agent);
+    const distance=n=>Math.hypot(n.x-own.x,n.y-own.y),emptyHanded={...agent,held:null};
+    return dedupeNodes(st,[own,...contacts]).filter(n=>n.surfaceId===FLOOR&&groundPickupWitness(st,n,emptyHanded))
+      .sort((a,b)=>distance(a)-distance(b)||nodeKey(st,a).localeCompare(nodeKey(st,b)));
+  }
   function interactionGeometry(st,target,agent=null,affordance='default'){
     if(!target)return {mode:'none',positions:[],target:null,affordance};
     if(target.kind==='slot'){
@@ -871,6 +880,7 @@
   SP.interactionGeometry=interactionGeometry;
   SP.interactionWitnesses=interactionWitnesses;
   SP.interactionPositions=interactionPositions;
+  SP.reachableFloorPlacementNodes=reachableFloorPlacementNodes;
   SP.bestInteractionPosition=bestInteractionPosition;
   SP.bestInteractionPositionResult=bestInteractionPositionResult;
   SP.isAtInteraction=isAtInteraction;

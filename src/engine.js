@@ -1699,14 +1699,15 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     abortAction(a,'未知的容器轉移階段');
   }
   function stepPutAwayObject(a,p){
+    const fail=(reason,options)=>{window.SimTidyingState.deferPutAway(state,a,p.storageAssignmentId);abortAction(a,reason,options);};
     const assignment=state.objectStorageAssignments?.find(item=>item.id===p.storageAssignmentId);
     const object=state.objects?.[p.targetObject],dest=state.furniture?.[p.destinationId];
     if(!assignment||assignment.objectId!==p.targetObject||assignment.target?.id!==p.destinationId||!a.knownObjectStorageAssignmentIds?.includes(assignment.id)||dest?.objectContainment!==true){
-      abortAction(a,'指定收納關係或位置已失效');return;
+      fail('指定收納關係或位置已失效');return;
     }
     if(p.phase==='toObject'||p.phase==='take'){
       if(!object||!['free','supported'].includes(SP.objectLocationState(state,object.id))||holderOf(object.id)||!O.canHoldObject(state,a,object)){
-        abortAction(a,'物件目前已無法拿取');return;
+        fail('物件目前已無法拿取');return;
       }
       if(p.phase==='toObject'){
         if(!moveToInteraction(a,{kind:'object',id:object.id},'前往收拾物件','pickup'))return;
@@ -1714,25 +1715,25 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       }
       if(!reserve('object:'+object.id,a)){
         p.wait=(p.wait||0)+1;
-        if(p.wait>=MAX_INTERACTION_WAIT)abortAction(a,'等待物件使用權逾時');
+        if(p.wait>=MAX_INTERACTION_WAIT)fail('等待物件使用權逾時');
         return;
       }
-      if(!SP.isAtInteraction(state,a,{kind:'object',id:object.id},'pickup')||!holdObject(a,object.id)){abortAction(a,'無法在合法位置拿取物件');return;}
+      if(!SP.isAtInteraction(state,a,{kind:'object',id:object.id},'pickup')||!holdObject(a,object.id)){fail('無法在合法位置拿取物件');return;}
       releaseReservation('object:'+object.id,a);
       recordMaterialCause(object.id,addEvent(a.name+'拿起了'+endpointName(object.id)+'，準備歸位。','normal',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,action:'takeForPutAway'}));
       p.phase='toStorage';return;
     }
-    if(a.held!==p.targetObject){abortAction(a,'搬運中失去目標物件',{dropHeld:false});return;}
+    if(a.held!==p.targetObject){fail('搬運中失去目標物件',{dropHeld:false});return;}
     if(p.phase==='toStorage'){
       if(!moveToInteraction(a,{kind:'furniture',id:dest.id},'前往指定收納處'))return;
       p.phase='store';return;
     }
     if(p.phase==='store'){
-      if(!SP.isAtInteraction(state,a,{kind:'furniture',id:dest.id},'default')||!containHeldObject(a,dest.id)){abortAction(a,'無法在指定收納處放入物件');return;}
+      if(!SP.isAtInteraction(state,a,{kind:'furniture',id:dest.id},'default')||!containHeldObject(a,dest.id)){fail('無法在指定收納處放入物件');return;}
       recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'收進'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,action:'putAwayObject'}));
       finishAction(a,{dropHeld:false});return;
     }
-    abortAction(a,'未知的收納階段');
+    fail('未知的收納階段');
   }
   // Action-local workspace preparation, not a second Object or occupancy owner.
   // One bounded preparation attempt; the existing B2 bound still applies per relocation.

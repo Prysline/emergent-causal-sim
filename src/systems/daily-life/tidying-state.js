@@ -2,13 +2,15 @@
   const W=window.SimWorld,A=window.SimWorldAuthoring;
   if(!W?.registerInitialStateInitializer)throw new Error('systems/daily-life/tidying-state.js requires world.js initial-state pipeline.');
   if(!['world-authoring-v20','world-authoring-v21','world-authoring-v22','world-authoring-v23','world-authoring-v24','world-authoring-v25','world-authoring-v26','world-authoring-v27','world-authoring-v28','world-authoring-v29','world-authoring-v30','world-authoring-v31','world-authoring-v32','world-authoring-v33','world-authoring-v34'].includes(A?.VERSION))throw new Error('Tidying requires World Authoring v20 through v32.');
-  const VERSION='tidying-put-away-v1';
+  const VERSION='tidying-put-away-v2-retry-delay';
+  const PUT_AWAY_RETRY_TICKS=W.TIME.ticksFromReference(30);
   const clone=value=>JSON.parse(JSON.stringify(value));
   function project(st,{authoring}={}){
     A.assertValidAuthoring(authoring);
     st.objectStorageAssignments=clone(authoring.objectStorageAssignments||[]);
     for(const [id,agent] of Object.entries(st.agents||{})){
       agent.knownObjectStorageAssignmentIds=[...(authoring.residents?.[id]?.initial?.knownObjectStorageAssignmentIds||[])];
+      agent.putAwayRetryAfter={};
     }
     return st;
   }
@@ -21,6 +23,9 @@
       return found;
     });
   }
+  // Agent-private memory of an own failed attempt, not a claim about the storage itself.
+  function deferPutAway(st,a,assignmentId){(a.putAwayRetryAfter??={})[assignmentId]=st.tick+PUT_AWAY_RETRY_TICKS;}
+  function putAwayDeferred(st,a,assignmentId){return st.tick<(a?.putAwayRetryAfter?.[assignmentId]??0);}
   W.registerInitialStateInitializer('tidying.schema',project,1492);
-  window.SimTidyingState=Object.freeze({VERSION,knownAssignments});
+  window.SimTidyingState=Object.freeze({VERSION,PUT_AWAY_RETRY_TICKS,knownAssignments,deferPutAway,putAwayDeferred});
 })();
