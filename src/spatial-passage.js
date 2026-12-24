@@ -100,16 +100,68 @@
     const active=SP.currentGeometryQuerySnapshot?.(st);if(active?.horizontalRuntimeSnapshots)active.horizontalRuntimeSnapshots.set(z,snapshot);
     return snapshot;
   }
+  // Flat list of every state value that runtimeHorizontalSnapshot() and
+  // H.deriveHorizontalGeometry() read for one layer. Keep it in step with both:
+  // an input missing here would let a changed world reuse old geometry.
+  function horizontalGeometryInputs(st,z){
+    const out=[Number(W.WIDTH)||0,Number(W.HEIGHT)||0],constraints=Object.entries(st.map?.passageConstraints||{});
+    for(const [key,tile] of Object.entries(st.map?.tiles||{})){
+      if(zOf(tile)!==z)continue;
+      out.push(key,tile.x,tile.y,tile.walkable===true);
+      if(constraints.length)out.push(tile.roomId); // constraint keys contain the room id
+    }
+    out.push('objects');
+    for(const object of Object.values(st.objects||{}))if(object.portable===false&&!object.supportId&&!object.containedBy&&zOf(object.position)===z)out.push(object.position?.x,object.position?.y);
+    out.push('sources');
+    for(const source of Object.values(st.sources||{}))if(source.blocksMovement!==false&&zOf(source.position)===z)out.push(source.position?.x,source.position?.y);
+    out.push('boundaries');
+    for(const [key,boundary] of Object.entries(st.map?.boundaries||{}))if(key.startsWith(z+'|'))out.push(key,boundary.id,boundary.kind,boundary.clearanceWidth,boundary.clearanceHeight);
+    out.push('doors');
+    for(const door of Object.values(st.doors||{}))if(door?.boundary?.z===z)out.push(door.boundary.id,door.id,door.state);
+    out.push('constraints');
+    for(const [key,explicit] of constraints)out.push(key,!!explicit,explicit?.clearanceWidth,explicit?.clearanceHeight);
+    out.push('solids');
+    for(const solid of SP.furnitureSolids?.(st,z)||[]){const b=solid.bounds;out.push(solid.key,b?.x,b?.y,b?.z,b?.width,b?.depth,b?.height);}
+    return out;
+  }
+  function sameInputs(a,b){
+    if(a.length!==b.length)return false;
+    for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
+    return true;
+  }
+  function deepFreeze(value){
+    if(value&&typeof value==='object'&&!Object.isFrozen(value)){Object.freeze(value);for(const item of Object.values(value))deepFreeze(item);}
+    return value;
+  }
+  function indexHorizontalGeometry(geometry){
+    const byPair=new Map();
+    for(const connection of geometry.horizontalConnections){
+      const pair=H.pairKey(connection.from,connection.to);if(!byPair.has(pair))byPair.set(pair,connection);
+      // PassageProfile hands out these objects without copying, and they outlive one query.
+      deepFreeze(connection);
+    }
+    return byPair;
+  }
+  // Last derived layer geometry, one entry per z. It is never invalidated by events:
+  // each query compares all inputs with the current world and derives again on any difference.
+  const horizontalGeometryByLayer=new Map();
+  function horizontalConnectionsByPair(st,z,snapshot){
+    const inputs=horizontalGeometryInputs(st,z),cached=horizontalGeometryByLayer.get(z);
+    if(cached&&sameInputs(cached.inputs,inputs))return cached.byPair;
+    const runtimeSnapshot=snapshot?.horizontalRuntimeSnapshots?.get(z)||runtimeHorizontalSnapshot(st,z);
+    const byPair=indexHorizontalGeometry(H.deriveHorizontalGeometry(runtimeSnapshot));
+    horizontalGeometryByLayer.set(z,{inputs,byPair});
+    return byPair;
+  }
   function horizontalConnection(st,from,to){
     const a=SP.normalizeNode(st,from),b=SP.normalizeNode(st,to);
     if(!a||!b||a.surfaceId!==FLOOR||b.surfaceId!==FLOOR||zOf(a)!==zOf(b))return null;
     const dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
     if(!((dx===1&&dy===0)||(dx===0&&dy===1)||(dx===1&&dy===1)))return null;
     const z=zOf(a),snapshot=SP.currentGeometryQuerySnapshot?.(st)||null;
-    let geometry=snapshot?.horizontalByLayer?.get(z)||null;
-    if(!geometry){const runtimeSnapshot=snapshot?.horizontalRuntimeSnapshots?.get(z)||runtimeHorizontalSnapshot(st,z);geometry=H.deriveHorizontalGeometry(runtimeSnapshot);if(snapshot?.horizontalByLayer)snapshot.horizontalByLayer.set(z,geometry);}
-    const pair=H.pairKey(a,b);
-    return geometry.horizontalConnections.find(connection=>H.pairKey(connection.from,connection.to)===pair)||null;
+    let byPair=snapshot?.horizontalByLayer?.get(z)||null;
+    if(!byPair){byPair=horizontalConnectionsByPair(st,z,snapshot);if(snapshot?.horizontalByLayer)snapshot.horizontalByLayer.set(z,byPair);}
+    return byPair.get(H.pairKey(a,b))||null;
   }
   function connectionOptions(connection){
     return (connection?.options||[]).map(option=>({
@@ -157,9 +209,9 @@
       return {
         from:a,to:b,edgeKind:'horizontal',horizontalKind:connection.kind,status:connection.status,
         structureId:null,structureKind:null,options:connectionOptions(connection),
-        constrainedBy:JSON.parse(JSON.stringify(connection.constrainedBy||{})),
+        constrainedBy:connection.constrainedBy,
         resource:connection.resource,distanceMeters:connection.distanceMeters,
-        horizontalConnection:JSON.parse(JSON.stringify(connection))
+        horizontalConnection:connection
       };
     }
     const surfaceTransition=surfaceTransitionProfile(st,a,b);if(surfaceTransition)return surfaceTransition;
@@ -214,7 +266,7 @@
     return {
       feasible:edgeOpen&&failedAxes.length===0&&!!effectiveOption,
       failedAxes:[...new Set(failedAxes)],
-      effectiveOption:effectiveOption?JSON.parse(JSON.stringify(effectiveOption)):null,
+      effectiveOption:deepFreeze(effectiveOption), // same object as in passage.options
       effectiveClearanceWidth:effectiveOption?.clearanceWidth??null
     };
   }
