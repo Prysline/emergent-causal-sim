@@ -156,7 +156,7 @@
       const container=candidate.entities?.objects?.[containerId];
       if(!container)return reject('container_missing','找不到 Container '+String(containerId)+'.',{entityType:'object',entityId:containerId});
       const removedContents=clone(container.contents||{});
-      delete candidate.entities.objects[containerId];
+      delete candidate.entities.objects[containerId];M.removeObjectStorageAssignments(candidate,containerId);
       return {meta:{operation:'deleteContainer',containerId,removedContents}};
     });
   }

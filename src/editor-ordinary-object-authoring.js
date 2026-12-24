@@ -139,7 +139,7 @@
     return mutationResult(authoring,candidate=>{
       const object=candidate.entities?.objects?.[objectId];
       if(!object)return reject('object_missing','找不到 Object '+String(objectId)+'.',{entityType:'object',entityId:objectId});
-      delete candidate.entities.objects[objectId];
+      delete candidate.entities.objects[objectId];M.removeObjectStorageAssignments(candidate,objectId);
       return {meta:{operation:'deleteOrdinaryObject',objectId}};
     });
   }

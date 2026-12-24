@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {loadProductionBefore} from './helpers/production-loader.mjs';
+import {loadProductionBefore,loadScriptsInThisContext} from './helpers/production-loader.mjs';
 
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
@@ -18,6 +18,15 @@ for(const [mutate,code] of [
 ]){
   const bad=A.cloneAuthoring(doc);mutate(bad.objectStorageAssignments.find(x=>x.id==='storage:cupA'));
   assert.ok(A.validateAuthoring(bad).errors.some(e=>e.code===code),code);
+}
+
+// Deleting a cup in the Editor takes its own assignment along and leaves the others.
+loadScriptsInThisContext(['src/editor-authoring-mutations.js','src/editor-container-source-authoring.js','src/editor-ordinary-object-authoring.js']);
+for(const [remove,args] of [['deleteContainer',{containerId:'cupA'}],['deleteOrdinaryObject',{objectId:'cupA'}]]){
+  const result=SimEditorAuthoringMutations[remove](doc,args);
+  assert.equal(result.ok,true,JSON.stringify(result.issues));
+  assert.deepEqual(result.candidate.objectStorageAssignments.map(x=>x.id),['storage:cupB','storage:ingredients']);
+  for(const id of ['zhen','zhou'])assert.deepEqual(result.candidate.residents[id].initial.knownObjectStorageAssignmentIds,['storage:cupB','storage:ingredients']);
 }
 
 function scene(contents={}){

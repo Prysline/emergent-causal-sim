@@ -382,6 +382,18 @@
     });
   }
 
+  // An Object's own storage assignment means nothing once the Object is gone.
+  function removeObjectStorageAssignments(candidate,objectId){
+    if(!candidate.objectStorageAssignments)return;
+    const removed=new Set(candidate.objectStorageAssignments.filter(item=>item.objectId===objectId).map(item=>item.id));
+    if(!removed.size)return;
+    candidate.objectStorageAssignments=candidate.objectStorageAssignments.filter(item=>!removed.has(item.id));
+    for(const resident of Object.values(candidate.residents||{})){
+      const known=resident.initial?.knownObjectStorageAssignmentIds;
+      if(known)resident.initial.knownObjectStorageAssignmentIds=known.filter(id=>!removed.has(id));
+    }
+  }
+
   function deleteFurniture(authoring,{furnitureId}={}){
     const blockers=furnitureReferenceReport(authoring,furnitureId);
     if(!authoring.furniture?.[furnitureId]){
@@ -445,6 +457,7 @@
     moveObject,
     createFurnitureFromDefinition,
     duplicateFurniture,
+    removeObjectStorageAssignments,
     deleteFurniture,
     moveResidentToExact,
     rebindResidentToSlot,
