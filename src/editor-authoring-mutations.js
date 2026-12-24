@@ -382,29 +382,85 @@
     });
   }
 
-  // An Object's own storage assignment means nothing once the Object is gone.
-  function removeObjectStorageAssignments(candidate,objectId){
-    if(!candidate.objectStorageAssignments)return;
-    const removed=new Set(candidate.objectStorageAssignments.filter(item=>item.objectId===objectId).map(item=>item.id));
-    if(!removed.size)return;
+  function removeStorageAssignments(candidate,matches){
+    const removed=new Set((candidate.objectStorageAssignments||[]).filter(matches).map(item=>item.id));
+    if(!removed.size)return 0;
     candidate.objectStorageAssignments=candidate.objectStorageAssignments.filter(item=>!removed.has(item.id));
     for(const resident of Object.values(candidate.residents||{})){
       const known=resident.initial?.knownObjectStorageAssignmentIds;
       if(known)resident.initial.knownObjectStorageAssignmentIds=known.filter(id=>!removed.has(id));
     }
+    return removed.size;
+  }
+  // An Object's own storage assignment means nothing once the Object is gone.
+  function removeObjectStorageAssignments(candidate,objectId){return removeStorageAssignments(candidate,item=>item.objectId===objectId);}
+
+  // Objects inside or on top of one Furniture / container Object.
+  function listOwnedObjects(authoring,ownerId){
+    return Object.entries(authoring?.entities?.objects||{})
+      .filter(([,object])=>object.containedBy===ownerId||object.supportId===ownerId)
+      .map(([id,object])=>({id,name:object.name||id,icon:object.icon||'◈',relation:object.containedBy===ownerId?'containedBy':'supportId'}))
+      .sort((a,b)=>a.id.localeCompare(b.id));
+  }
+  const CONTENTS_CHOICES=Object.freeze(['release','delete']);
+  // 'release' leaves the Objects where the owner stood; 'delete' also removes what they contain.
+  function settleOwnedObjects(candidate,ownerId,contents,place){
+    const objects=candidate.entities?.objects||{},ids=[];
+    const remove=id=>{
+      for(const child of listOwnedObjects(candidate,id))remove(child.id);
+      delete objects[id];removeObjectStorageAssignments(candidate,id);ids.push(id);
+    };
+    for(const {id} of listOwnedObjects(candidate,ownerId)){
+      if(contents==='delete'){remove(id);continue;}
+      const object=objects[id],spot=place(object);
+      object.position=clone(spot.position);delete object.containedBy;
+      if(spot.supportId)object.supportId=spot.supportId;else delete object.supportId;
+      ids.push(id);
+    }
+    return ids;
   }
 
-  function deleteFurniture(authoring,{furnitureId}={}){
+  function listContainerCandidates(authoring,target,objectId){
+    const S=window.SimObjectStorageVolume,objects=authoring?.entities?.objects||{},moving=objects[objectId];
+    if(!S||!target||!moving)return {candidates:[],nestingUnsupported:false};
+    const found=[];
+    for(const id of Object.keys(authoring.furniture||{}).sort()){
+      const furniture=resolvedFurniture(authoring,id);
+      if(furniture?.objectContainment===true&&(furniture.footprint||[]).some(position=>samePosition(position,target)))found.push({id,name:furniture.name||id,entity:furniture});
+    }
+    for(const id of Object.keys(objects).sort()){
+      const object=objects[id];
+      if(id!==objectId&&object.objectContainment===true&&object.position&&samePosition(object.position,target))found.push({id,name:object.name||id,entity:object});
+    }
+    if(moving.resourceContainer===true||moving.objectContainment===true)return {candidates:[],nestingUnsupported:found.length>0};
+    const loose={...moving,id:objectId};delete loose.containedBy;
+    return {nestingUnsupported:false,candidates:found.map(({id,name,entity})=>{
+      const view={objects:{...objects,[objectId]:loose},furniture:objects[id]?{}:{[id]:entity}};
+      let reason=null;
+      try{if(!S.storageLegality(view,id,objectId))reason='剩餘空間不足';}
+      catch{reason='物品沒有設定體積';}
+      return {id,name,available:!reason,reason};
+    })};
+  }
+
+  function deleteFurniture(authoring,{furnitureId,contents=null}={}){
     const blockers=furnitureReferenceReport(authoring,furnitureId);
     if(!authoring.furniture?.[furnitureId]){
       return {ok:false,candidate:null,issues:[issue('furniture_missing','找不到 Furniture '+String(furnitureId)+'.',{furnitureId})],meta:{blockers:[]}};
     }
-    if(blockers.length){
-      return {ok:false,candidate:null,issues:[issue('furniture_delete_blocked','Furniture 仍被其他 authored entity 引用；delete 已拒絕。',{furnitureId,blockers:clone(blockers)})],meta:{blockers:clone(blockers)}};
+    const others=blockers.filter(blocker=>blocker.ownerType!=='object'),owned=listOwnedObjects(authoring,furnitureId);
+    if(others.length||(owned.length&&!CONTENTS_CHOICES.includes(contents))){
+      return {ok:false,candidate:null,issues:[issue('furniture_delete_blocked','Furniture 仍被其他 authored entity 引用；delete 已拒絕。',{furnitureId,blockers:clone(blockers)})],meta:{blockers:clone(blockers),contentsChoice:others.length?[]:owned}};
     }
+    const footprint=resolvedFurniture(authoring,furnitureId)?.footprint||[];
     return mutationResult(authoring,candidate=>{
+      const settledIds=settleOwnedObjects(candidate,furnitureId,contents,object=>{
+        const at=object.supportId===furnitureId&&object.position?object.position:footprint[0];
+        return {position:{x:at.x,y:at.y,z:at.z??0}};
+      });
       delete candidate.furniture[furnitureId];
-      return {meta:{operation:'deleteFurniture',furnitureId}};
+      const removedStorageAssignments=removeStorageAssignments(candidate,item=>item.target?.kind==='furniture'&&item.target.id===furnitureId);
+      return {meta:{operation:'deleteFurniture',furnitureId,contents:owned.length?contents:null,settledIds,removedStorageAssignments}};
     });
   }
 
@@ -458,6 +514,10 @@
     createFurnitureFromDefinition,
     duplicateFurniture,
     removeObjectStorageAssignments,
+    listOwnedObjects,
+    settleOwnedObjects,
+    listContainerCandidates,
+    CONTENTS_CHOICES,
     deleteFurniture,
     moveResidentToExact,
     rebindResidentToSlot,

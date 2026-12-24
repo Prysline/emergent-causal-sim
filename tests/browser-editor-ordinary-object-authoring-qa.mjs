@@ -12,7 +12,7 @@ page.on('pageerror',error=>pageErrors.push(String(error)));
 
 await page.goto('http://127.0.0.1:4173/editor.html',{waitUntil:'networkidle'});
 await page.waitForFunction(()=>window.SimWorldEditor?.getSession&&window.SimEditorOrdinaryObjectAuthoring?.VERSION);
-assert.equal(await page.evaluate(()=>window.SimEditorOrdinaryObjectAuthoring.VERSION),'editor-ordinary-object-authoring-v4');
+assert.equal(await page.evaluate(()=>window.SimEditorOrdinaryObjectAuthoring.VERSION),'editor-ordinary-object-authoring-v5');
 
 const sidebarIa=await page.evaluate(()=>{
   const scene=document.querySelector('[data-sidebar-section="scene"]');
@@ -153,8 +153,26 @@ assert.equal(containedSnapshot.object.containedBy,'bookshelfA');
 assert.equal(containedSnapshot.validation.ok,true);
 assert.equal(containedSnapshot.markerCount,0,'contained Object must not have an independent Editor map marker');
 assert.equal(containedSnapshot.sceneCount,1,'contained Object must remain discoverable in the Scene list');
-assert.match(containedSnapshot.inspector,/收納家具/);
+assert.match(containedSnapshot.inspector,/收納於/);
 assert.match(containedSnapshot.inspector,/bookshelfA/);
+
+// Move out of, and back into, storage; then delete the storage with its contents kept.
+await page.click('[data-editor-action="move-object"]');
+await page.click('[data-cell="5,7"]');
+assert.equal(await page.evaluate(()=>window.SimWorldEditor.getDocument().entities.objects.containedBook.containedBy),undefined);
+const shelfCell=await page.evaluate(()=>{const f=window.SimWorldAuthoring.resolveFurnitureInstance(window.SimWorldEditor.getDocument().furniture.bookshelfA).footprint[0];return `${f.x},${f.y}`;});
+await page.click('[data-editor-action="move-object"]');
+await page.click(`[data-cell="${shelfCell}"]`);
+await page.click('[data-editor-action="resolve-support"][data-support-kind="container"][data-support-id="bookshelfA"]');
+assert.equal(await page.evaluate(()=>window.SimWorldEditor.getDocument().entities.objects.containedBook.containedBy),'bookshelfA');
+await page.click('[data-scene-type="furniture"][data-scene-id="bookshelfA"]');
+await page.waitForSelector('[data-editor-action="select-owned-object"][data-object-id="containedBook"]');
+await page.click('[data-editor-action="delete-furniture"]');
+await page.click('[data-editor-action="resolve-delete-contents"][data-contents-choice="release"]');
+const emptied=await page.evaluate(()=>({document:window.SimWorldEditor.getDocument(),validation:window.SimWorldEditor.getSession().validation}));
+assert.equal(emptied.document.furniture.bookshelfA,undefined);
+assert.equal(emptied.document.entities.objects.containedBook.containedBy,undefined);
+assert.equal(emptied.validation.ok,true);
 
 await page.screenshot({path:`${outDir}/ordinary-object-authoring.png`,fullPage:true});
 assert.deepEqual(consoleErrors,[],'Editor ordinary-object flow must not emit console errors');

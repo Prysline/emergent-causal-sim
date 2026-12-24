@@ -5,7 +5,7 @@
   }
   if(!M?.moveObject)throw new Error('SimEditorAuthoringMutations must load before editor-ordinary-object-authoring.js.');
 
-  const VERSION='editor-ordinary-object-authoring-v4';
+  const VERSION='editor-ordinary-object-authoring-v5';
   const clone=value=>A.cloneAuthoring(value);
   const samePosition=(a,b)=>!!a&&!!b&&a.x===b.x&&a.y===b.y&&(a.z??0)===(b.z??0);
   const issue=(code,message,data={})=>({code,message,...data});
@@ -125,23 +125,41 @@
     return mutationResult(authoring,candidate=>{
       const object=candidate.entities?.objects?.[objectId];
       if(!object)return reject('object_missing','找不到 Object '+String(objectId)+'.',{entityType:'object',entityId:objectId});
-      const support=resolveSupportChoice(candidate,target,supportChoice);
-      if(support.reject)return support;
+      const containers=M.listContainerCandidates(candidate,target,objectId);
+      if(supportChoice?.kind==='container'){
+        const container=containers.candidates.find(item=>item.id===supportChoice.containerId);
+        if(!container?.available)return reject('container_choice_unavailable',container?`無法放進 ${container.name}：${container.reason}。`:'此位置沒有可放入的收納處。',{objectId,containerId:supportChoice.containerId||null});
+        object.containedBy=container.id;delete object.position;delete object.supportId;
+        return {meta:{operation:'moveOrdinaryObject',objectId,supportId:null,containerId:container.id}};
+      }
+      const support=containers.candidates.length&&!supportChoice
+        ?reject('support_choice_required','此位置有家具檯面或收納處；請選擇要放在哪裡。',{target:clone(target)},{candidates:listSupportCandidates(candidate,target),containers:containers.candidates})
+        :resolveSupportChoice(candidate,target,supportChoice);
+      if(support.reject)return containers.nestingUnsupported?{...support,meta:{...support.meta,nestingUnsupported:true}}:support;
       object.position=clone({...target,z:target.z??0});
       delete object.containedBy;
       if(support.supportId)object.supportId=support.supportId;
       else delete object.supportId;
-      return {meta:{operation:'moveOrdinaryObject',objectId,supportId:support.supportId||null,target:clone(object.position)}};
+      return {meta:{operation:'moveOrdinaryObject',objectId,supportId:support.supportId||null,target:clone(object.position),...(containers.nestingUnsupported?{nestingUnsupported:true}:{})}};
     });
   }
 
-  function deleteOrdinaryObject(authoring,{objectId}={}){
-    return mutationResult(authoring,candidate=>{
+  function deleteOrdinaryObject(authoring,{objectId,contents=null}={}){
+    const owned=M.listOwnedObjects(authoring,objectId);
+    if(authoring?.entities?.objects?.[objectId]&&owned.length&&!M.CONTENTS_CHOICES.includes(contents)){
+      return {ok:false,candidate:null,issues:[issue('object_contents_choice_required','裡面還有物品；請先選擇怎麼處理。',{objectId})],meta:{contentsChoice:owned}};
+    }
+    const result=mutationResult(authoring,candidate=>{
       const object=candidate.entities?.objects?.[objectId];
       if(!object)return reject('object_missing','找不到 Object '+String(objectId)+'.',{entityType:'object',entityId:objectId});
+      const settledIds=M.settleOwnedObjects(candidate,objectId,contents,()=>({position:object.position,supportId:object.supportId}));
       delete candidate.entities.objects[objectId];M.removeObjectStorageAssignments(candidate,objectId);
-      return {meta:{operation:'deleteOrdinaryObject',objectId}};
+      return {meta:{operation:'deleteOrdinaryObject',objectId,contents:owned.length?contents:null,settledIds}};
     });
+    if(!result.ok&&contents==='release'&&result.issues.some(item=>item.code==='authoring_object_surface_placement_invalid')){
+      return {...result,issues:[issue('contents_release_no_room','檯面放不下裡面的物品；請先移動這個容器，或選擇一起刪除。',{objectId})],meta:{...result.meta,contentsChoice:owned}};
+    }
+    return result;
   }
 
   const baseMoveObject=M.moveObject.bind(M);

@@ -14,7 +14,7 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION,'Editor ordinary-object authoring consumes the current canonical World Authoring schema without owning its generation literal');
 assert.equal(A.FURNITURE_CATALOG_VERSION,'furniture-definitions-v16-dish-rack');
-assert.equal(O.VERSION,'editor-ordinary-object-authoring-v4');
+assert.equal(O.VERSION,'editor-ordinary-object-authoring-v5');
 assert.deepEqual(O.listTemplates().map(item=>item.id),['readable-book','physical-basket']);
 assert.equal(O.getTemplate('missing-template'),null);
 
