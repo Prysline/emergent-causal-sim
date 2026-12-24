@@ -5,7 +5,7 @@
   const L=window.SimSurfacePlacement;
   if(L?.VERSION!=='surface-placement-v1-cell-area')throw new Error('Nearby Placement requires canonical Surface Placement.');
   const VERSION='11.46.0-sleep-carry-integration';
-  const NEARBY_PLACEMENT_VERSION='nearby-placement-v6-workspace-exclusion';
+  const NEARBY_PLACEMENT_VERSION='nearby-placement-v7-reachable-floor';
   const SUPPORTED_OBJECTIVES=new Set(['traversalCost','pathDistance']);
 
   function agentFor(st,aOrId){return typeof aOrId==='string'?st.agents?.[aOrId]||null:aOrId||null;}
@@ -123,7 +123,9 @@
   }
   function commitFloorPlacement(st,a,object){
     const objectId=object.id;
-    const actorNode=SP.nodeForAgent(st,a),floorNode=actorNode&&SP.normalizeNode(st,{x:actorNode.x,y:actorNode.y,...(Number.isFinite(actorNode.z)&&actorNode.z!==0?{z:actorNode.z}:{})},'floor');
+    // Prefer a cell the actor can pick the Object up from again (not under a chair).
+    // Without one, keep the actor's own cell so a release never leaves the Object stuck in hand.
+    const actorNode=SP.nodeForAgent(st,a),floorNode=SP.reachableFloorPlacementNodes(st,a)[0]||actorNode&&SP.normalizeNode(st,{x:actorNode.x,y:actorNode.y,...(Number.isFinite(actorNode.z)&&actorNode.z!==0?{z:actorNode.z}:{})},'floor');
     if(!floorNode)return null;
     object.position={...floorNode};delete object.supportId;delete object.containedBy;a.held=null;
     return Object.freeze({kind:'floor',objectId,supportId:null,surfaceId:'floor',node:Object.freeze({...floorNode})});

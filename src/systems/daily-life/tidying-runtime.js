@@ -2,6 +2,7 @@
   const E=window.SimEngine,S=window.SimTidyingState,P=window.SimPerception,SP=window.SimSpatial,O=window.SimObjectHandling;
   if(!E?.registerDecisionOptionProvider||!S?.knownAssignments||!P?.classifyObjectPointVisualAvailability||!P?.lacksVisualPoseEnvelopeForSupportedLocomotion||!SP?.bestInteractionPositionResult||!O?.canHoldObject)throw new Error('Tidying requires canonical Engine, Spatial, Handling and Perception consumers.');
   function candidate(st,agent,assignment){
+    if(S.putAwayDeferred(st,agent,assignment.id))return null;
     const object=st.objects?.[assignment.objectId],destination=st.furniture?.[assignment.target.id];
     if(!object||!destination||destination.objectContainment!==true||object.containedBy===destination.id||agent.held)return null;
     const locationState=SP.objectLocationState(st,object.id);

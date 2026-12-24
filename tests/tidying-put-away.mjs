@@ -6,7 +6,7 @@ globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=globalThis.SimWorldAuthoring,W=globalThis.SimWorld,E=globalThis.SimEngine,SP=globalThis.SimSpatial,P=globalThis.SimPerception,T=globalThis.SimTidyingState,V=globalThis.SimValidator;
 assert.ok(Number(A.VERSION.split('v').pop())>=19,'Tidying requires at least the v19 World Authoring contract');
-assert.equal(T.VERSION,'tidying-put-away-v1');
+assert.equal(T.VERSION,'tidying-put-away-v2-retry-delay');
 assert.equal(E.TIDYING_VERSION,T.VERSION);
 assert.equal(P.VISUAL_AVAILABILITY_VERSION,'perception-visual-availability-v6-coincident-object-point');
 assert.equal(E.EMERGENCY_PREEMPTIBLE.has('putAwayObject'),true);
@@ -94,4 +94,28 @@ assert.equal(book.position,undefined);
 assert.equal(book.supportId,undefined);
 assert.ok(st.events.some(event=>event.data?.action==='putAwayObject'&&event.data.storageAssignmentId==='storage:bookA'));
 assert.equal(E.tidyingDecisionOption(st,a),null,'Satisfied storage relation must not repeat the task');
-console.log('Tidying / Put-away v1 production regression passed');
+
+// A failed attempt is not offered again at once, and only for the resident and assignment that failed.
+{
+  E.reset(20261018);
+  const world=E.getState(),actor=world.agents.zhen;
+  for(const agent of Object.values(world.agents)){
+    Object.assign(agent.needs,{hunger:0,thirst:0,fatigue:0,sleepNeed:0,social:0,groomingNeed:0});
+    agent.activeIntent=null;agent.action=null;
+  }
+  world.furniture.bookshelfA.objectStorage={capacityCubicMeters:.0001};
+  const failures=()=>world.events.filter(e=>e.data?.action==='abort'&&e.data.actionKind==='putAwayObject').length;
+  let failedAt=null;
+  for(let i=0;i<180&&failedAt===null;i++){E.tick();if(failures())failedAt=world.tick;}
+  assert.notEqual(failedAt,null,'A full shelf must really fail in the tick loop');
+  assert.equal(T.PUT_AWAY_RETRY_TICKS*W.TIME.MINUTES_PER_TICK,60);
+  assert.equal(T.putAwayDeferred(world,actor,'storage:bookA'),true);
+  assert.equal(T.putAwayDeferred(world,world.agents.zhou,'storage:bookA'),false);
+  assert.equal(T.putAwayDeferred(world,actor,'storage:other'),false);
+  assert.equal(E.tidyingDecisionOption(world,actor),null);
+  for(let i=0;i<T.PUT_AWAY_RETRY_TICKS-2;i++)E.tick();
+  assert.equal(failures(),1,'No repeated attempt during the retry delay');
+  world.tick=failedAt+T.PUT_AWAY_RETRY_TICKS;
+  assert.equal(T.putAwayDeferred(world,actor,'storage:bookA'),false,'The delay ends');
+}
+console.log('Tidying / Put-away v2 production regression passed');

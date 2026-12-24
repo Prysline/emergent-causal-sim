@@ -1,5 +1,9 @@
 # Emergent Causal Simulator
 
+## 11.98.1 — Reachable Floor Placement
+
+When no support is within contact, a released Object now goes to the nearest Floor cell that the actor can touch and pick it up from again. An actor on a Slot uses that Slot's approach cells, so an Object released on a dining chair no longer lands under the chair, where nobody could reach it. Without any such cell the actor's own Floor cell is still used, so a release never fails. Accidental drops keep landing on the current cell. A failed `putAwayObject` is remembered by that resident for 60 simulated minutes before the same storage assignment is offered again; other residents and other assignments are unaffected. Nearby Placement v7 and Tidying v2 mark the changed interfaces. World Authoring is unchanged.
+
 ## 11.98.0 — Daily Life Balance
 
 One tick is now one simulated minute, so a day is 1,440 ticks. Time-based needs, recovery, decay and memory lifetimes convert through `SimWorld.TIME` and keep their per-hour behaviour; Action durations stay in ticks. A Meal relieves 0.2 Hunger per gram (60 for a 300 g serving). Ingredient A defaults to 600 g, and Cooking yields one Meal of 300 g standard servings. World Authoring v34 adds an optional `dailyRestockUnits` per off-map source; the default source starts at six units and refills to six at midnight. An exhausted-source experience only blocks trips on the same day. Eating starts from Hunger 50 and Human water drinking from Thirst 30; social contact has no start threshold. Petting never lowers a Human's social need below 40, and its trait-driven appeal drops to zero after petting and recovers over 120 minutes, for asleep and awake animals alike. Affect decay always moves at least one rounding step, so a faint affect still clears on the shorter tick. See `docs/daily-life-balance.md`.
@@ -63,7 +67,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 湧現式因果模擬器：以少量、底層且可組合的規則，產生可追溯的因果鏈與湧現行為。
 
-目前 runtime marker：`11.98.0-daily-life-balance`。
+目前 runtime marker：`11.98.1-reachable-floor-placement`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

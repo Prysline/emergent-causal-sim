@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.98.1 — Reachable Floor Placement
+
+When no support is within contact, a released Object now goes to the nearest Floor cell that the actor can touch and pick it up from again. An actor on a Slot uses that Slot's approach cells, so an Object released on a dining chair no longer lands under the chair, where nobody could reach it. Without any such cell the actor's own Floor cell is still used, so a release never fails. Accidental drops keep landing on the current cell. A failed `putAwayObject` is remembered by that resident for 60 simulated minutes before the same storage assignment is offered again; other residents and other assignments are unaffected. Nearby Placement v7 and Tidying v2 mark the changed interfaces. World Authoring is unchanged.
+
 ## 11.98.0 — Daily Life Balance
 
 One tick is now one simulated minute, so a day is 1,440 ticks. Time-based needs, recovery, decay and memory lifetimes convert through `SimWorld.TIME` and keep their per-hour behaviour; Action durations stay in ticks. A Meal relieves 0.2 Hunger per gram (60 for a 300 g serving). Ingredient A defaults to 600 g, and Cooking yields one Meal of 300 g standard servings. World Authoring v34 adds an optional `dailyRestockUnits` per off-map source; the default source starts at six units and refills to six at midnight. An exhausted-source experience only blocks trips on the same day. Eating starts from Hunger 50 and Human water drinking from Thirst 30; social contact has no start threshold. Petting never lowers a Human's social need below 40, and its trait-driven appeal drops to zero after petting and recovers over 120 minutes, for asleep and awake animals alike. Affect decay always moves at least one rounding step, so a faint affect still clears on the shorter tick. See `docs/daily-life-balance.md`.
@@ -61,7 +65,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.98.0-daily-life-balance`。
+目前 overall runtime marker：`11.98.1-reachable-floor-placement`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
@@ -117,14 +121,14 @@ Subsystem marker只在**自己的 contract**改變時前進；overall release �
 
 Current relevant markers：
 
-- Tidying / Put-away：`tidying-put-away-v1`
+- Tidying / Put-away：`tidying-put-away-v2-retry-delay`
 
 - Furniture Passage Yielding：`furniture-passage-yielding-v1`
 - Perception Visual LOS production composition：`perception-visual-los-v3-runtime-furniture`
 - Perception Visual Sight Samples production composition：`perception-visual-sight-samples-v2-locomotion-posture-guard`
 - Perception Visual Availability production composition：`perception-visual-availability-v6-coincident-object-point`
 - Activity Continuity：`activity-continuity-v1`
-- Nearby Placement：`nearby-placement-v6-workspace-exclusion`
+- Nearby Placement：`nearby-placement-v7-reachable-floor`
 - Pickup Interaction Geometry：`pickup-interaction-v3-movable-containment`
 - Meal Plate EatFrom Interaction：`meal-plate-eat-from-v3-cookware-contact`
 - ordinary-object interaction：`ordinary-object-interaction-v2`
