@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {loadRuntimeProfile} from './helpers/test-profiles.mjs';
+import {loadScriptsInThisContext} from './helpers/production-loader.mjs';
 
 globalThis.window=globalThis;
 loadRuntimeProfile([
@@ -101,4 +102,67 @@ assert.equal(SP.VERSION,'11.38.0-carried-handling-risk');
   assert.equal(SP.traversalFeasibility(st,human,a,b).edgeOpen,false,'unsupported geometry must conservatively reject feasibility');
 }
 
+// Layer geometry is reused between queries. Every world input must still take effect at once:
+// compare the long-lived instance with a newly loaded one that has nothing to reuse.
+{
+  const originalH=globalThis.SimHorizontalGeometry;let derives=0;
+  globalThis.SimHorizontalGeometry={...originalH,deriveHorizontalGeometry:snapshot=>{derives++;return originalH.deriveHorizontalGeometry(snapshot);}};
+  const loadPassage=()=>{loadScriptsInThisContext(['src/spatial-passage.js']);return SP.getPassageProfile;};
+  const reused=loadPassage(),{st,human}=openSquare();
+  const squares=[[1,1],[2,1],[1,2],[2,2]];
+  const profiles=query=>squares.flatMap(([x,y])=>squares.map(([u,v])=>query(st,floor(st,x,y),floor(st,u,v))));
+  const check=(label,expectedDerives)=>{
+    const before=derives,actual=JSON.stringify(profiles(reused)),used=derives-before;
+    assert.equal(actual,JSON.stringify(profiles(loadPassage())),label+' must match geometry derived from the current world');
+    assert.equal(used,expectedDerives,label+' derive count');
+    return actual;
+  };
+  let previous=check('first query',1);
+  check('unchanged world',0);
+  const changed=(label,change)=>{change();const next=check(label,1);assert.notEqual(next,previous,label+' must change the fixture passages');previous=next;};
+
+  const portable=Object.values(st.objects).find(object=>object.portable!==false&&!object.supportId&&!object.containedBy);
+  human.position=floor(st,2,2);st.agents.orange.position=floor(st,2,1);if(portable)portable.position={x:2,y:2};
+  check('Agent occupancy and portable Objects',0);
+
+  st.furniture.strip={id:'strip',footprint:[{x:1,y:1}],slots:[],spatial:{solids:[{key:'strip',layerZ:0,bounds:{x:1.9,y:1,z:0,width:.1,depth:.4,height:1}}]}};
+  changed('Furniture added',()=>{});
+  changed('Furniture moved in place',()=>{st.furniture.strip.spatial.solids[0].bounds.y=1.6;});
+  changed('Furniture resized in place',()=>{st.furniture.strip.spatial.solids[0].bounds.depth=.2;});
+  changed('Furniture removed',()=>{delete st.furniture.strip;});
+  changed('opening narrowed',()=>{st.map.boundaries['0|v:2,1']={id:'v:2,1',kind:'opening',clearanceWidth:.7,clearanceHeight:2};});
+  changed('opening width changed in place',()=>{st.map.boundaries['0|v:2,1'].clearanceWidth=.6;});
+  changed('opening height',()=>{st.map.boundaries['0|v:2,1'].clearanceHeight=1.2;});
+  changed('Door closed',()=>{st.doors.testDoor={id:'testDoor',boundary:{z:0,id:'v:2,1'},state:'closed'};});
+  changed('Door opened',()=>{st.doors.testDoor.state='open';});
+  changed('wall',()=>{st.map.boundaries['0|v:2,1'].kind='wall';});
+  changed('boundaries cleared',()=>{st.map.boundaries={};st.doors={};});
+  changed('fixed Object placed',()=>{st.objects.testFixture={id:'testFixture',portable:false,position:{x:2,y:2}};});
+  changed('fixed Object moved',()=>{st.objects.testFixture.position={x:2,y:1};});
+  changed('fixed Object made portable',()=>{st.objects.testFixture.portable=true;});
+  changed('Source placed',()=>{st.sources.testSource={id:'testSource',position:{x:1,y:2}};});
+  changed('Source stops blocking',()=>{st.sources.testSource.blocksMovement=false;});
+  changed('Tile closed',()=>{st.map.tiles['2,2'].walkable=false;});
+  changed('Tile opened',()=>{st.map.tiles['2,2'].walkable=true;});
+  const constraintKey=SP.passageConstraintKey(st,floor(st,1,1),floor(st,2,1));
+  changed('edge constraint added',()=>{st.map.passageConstraints[constraintKey]={clearanceWidth:.5};});
+  changed('edge constraint changed in place',()=>{st.map.passageConstraints[constraintKey].clearanceWidth=.3;});
+  changed('room id no longer matches the constraint',()=>{st.map.tiles['1,1'].roomId='otherRoom';});
+
+  st.map.boundaries['0|v:2,1']={id:'v:2,1',kind:'opening',clearanceWidth:.7};
+  st.doors.testDoor={id:'testDoor',boundary:{z:0,id:'v:2,1'},state:'open'};
+  const baseline=check('caller isolation baseline',1),profile=reused(st,floor(st,1,1),floor(st,2,1));
+  const shared=[profile.constrainedBy,profile.horizontalConnection,...profile.options.map(option=>option.constrainedBy.doors)];
+  for(let i=0;i<shared.length;i++){
+    assert.ok(Object.isFrozen(shared[i]),'data shared with reused geometry must be frozen at every level');
+    shared.push(...Object.values(shared[i]).filter(value=>value&&typeof value==='object'));
+  }
+  assert.throws(()=>profile.constrainedBy.doors.push('intruder'),TypeError,'shared data must reject caller mutation');
+  profile.options[0].clearanceWidth=99;profile.options[0].interval.start=99;
+  const feasibility=SP.traversalFeasibility(st,human,floor(st,1,1),floor(st,2,1)),effective=feasibility.modes.walk.effectiveOption;
+  assert.ok(effective&&feasibility.passage.options.includes(effective),'the fixture must expose the shared effective option');
+  assert.ok(Object.isFrozen(effective)&&Object.isFrozen(effective.interval)&&Object.isFrozen(effective.constrainedBy),'the option shared by a passage and its modes must be frozen');
+  assert.equal(check('caller mutation',0),baseline,'a caller must not be able to change reused geometry');
+  globalThis.SimHorizontalGeometry=originalH;loadPassage();
+}
 console.log('8-direction runtime Passage + TraversalManeuver production contract: ok');
