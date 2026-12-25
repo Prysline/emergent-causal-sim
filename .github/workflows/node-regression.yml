@@ -98,6 +98,7 @@ jobs:
       - run: node tests/food-equipment-observation.mjs
       - run: node tests/food-r4b-autonomous-supply.mjs
       - run: node tests/food-r4b3-autonomous-unloading.mjs
+      - run: node tests/food-unload-wait-for-storage.mjs
       - run: node tests/food-loaded-cookware-recovery.mjs
       - run: node tests/food-container-inspection-lifecycle.mjs
       - run: node tests/food-supply-quantity.mjs

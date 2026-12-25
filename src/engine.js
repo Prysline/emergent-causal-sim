@@ -12,7 +12,7 @@
   // Petting never lowers a Human's social need below the floor, and its trait-driven appeal recovers gradually afterwards.
   const PET_ANIMAL_SOCIAL_FLOOR=40,PET_ANIMAL_APPEAL_RECOVERY_TICKS=TIME.ticksFromReference(60);
   const REST_NOISE_REROUTE_WINDOW_TICKS=TIME.ticksFromReference(4),REST_MAX_TICKS=TIME.ticksFromReference(24);
-  const DEFAULT_SEED=20260911,MAX_INTERACTION_WAIT=6,CARRY_RECOVERY_RETRY_TICKS=2;
+  const DEFAULT_SEED=20260911,MAX_INTERACTION_WAIT=6,BUSY_STORAGE_WAIT_TICKS=20,CARRY_RECOVERY_RETRY_TICKS=2;
   const SLEEP_DISTURBANCE_VERSION='sleep-disturbance-v1';
   const CIRCADIAN_PATTERN_ZH={diurnal:'日行性',nocturnal:'夜行性',crepuscular:'晨昏性'};
   const SOCIAL_STIMULUS={petAnimal:{intensity:18,kind:'touch'},seekHuman:{intensity:34,kind:'touch+sound'}};
@@ -1580,6 +1580,21 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     const destination={kind:target.kind,id:target.id},targetAffordance=target.kind==='object'?'receive':'default';
     const keys=['object:'+source.id,(target.kind==='object'?'object:':'furniture:')+target.id];
+    const destinationOwner=reservationOwner(keys[1]);
+    if(p.autonomous&&a.held===source.id&&p.phase==='toDestination'&&target.kind==='furniture'&&destinationOwner&&destinationOwner.id!==a.id){
+      // Someone else is using the storage place: keep carrying, go there and wait a limited time.
+      if(physicalSupplyNeedsTooHigh(a,{autonomousFoodRecovery:true})){abortAction(a,'身體狀況已不適合卸貨');return;}
+      if(!reserve(keys[0],a)){abortAction(a,'容器預約失效');return;}
+      // The user may also stand on the only access cell, so this wait has its own
+      // limit; moveToInteraction clears p.wait whenever the actor moves or arrives.
+      p.wait=Math.min(p.wait||0,MAX_INTERACTION_WAIT-2);
+      const arrived=moveToInteraction(a,destination,'攜帶容器前往卸貨點',targetAffordance);
+      if(a.action!==p||(!arrived&&!p.wait))return;
+      p.destinationWaitTicks=(p.destinationWaitTicks||0)+1;
+      if(p.destinationWaitTicks>=BUSY_STORAGE_WAIT_TICKS)abortAction(a,'等待收納處使用逾時');
+      return;
+    }
+    if(p.destinationWaitTicks){p.destinationWaitTicks=0;p.wait=0;}
     if(keys.some(key=>reservationOwner(key)?.id&&reservationOwner(key).id!==a.id)
       ||(target.kind==='object'&&holderOf(target.id))){
       abortAction(a,'容器已有其他持有者或預約');return;

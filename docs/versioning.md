@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.100.0 — Sleep Schedule
+
+Humans now sleep about eight hours, mostly in one block from around 23:00. Sleep need recovers at 0.30 per reference tick (was 0.24), sleep starts from a propensity of 85 (was 55), and the Human circadian profile is shifted 160 minutes later; a resident's own `circadianPhaseOffsetMinutes` trait still adds to that. Cats are unchanged. A resident who comes home with Ingredients while someone else uses the storage place no longer puts the basket down at the door: they carry it there and wait up to 20 simulated minutes for the reservation, then put it down nearby. Too much fatigue, sleep need or thirst still ends the walk or the wait at once. Physical Replenishment advances to v9; other generations are unchanged. See `docs/daily-life-balance.md` and `docs/food-r4b3-autonomous-unloading.md`.
+
 ## 11.99.0 — Cup Put-away
 
 The default home gains an open dish rack (`dish-rack-open`) at `(9,2)`, and both cups belong on it. World Authoring v35 lets an Object's storage assignment use `mode:'support'` with object-supporting Furniture; `contain` is unchanged. Put-away no longer has a fixed score. Each resident privately remembers where they last saw an assigned Object out of place, since when, and whether they left it there. After 60 simulated minutes in the same place the wish to tidy appears, and it peaks at 180 minutes. It is `48 × tidiness`, multiplied by `tidiness` again for an Object someone else left, minus the walking cost. `tidiness` is a new unit trait (default 0.5; zhen 0.8, zhou 0.3). A cup holding less than one sip (4 units) counts as empty; the remainder stays in the cup, because residents cannot rinse yet.
@@ -69,7 +73,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.99.0-cup-put-away`。
+目前 overall runtime marker：`11.100.0-sleep-schedule`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 

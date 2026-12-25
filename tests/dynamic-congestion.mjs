@@ -295,7 +295,7 @@ for(const kind of ['sleep','rest']){
     const st=E.getState(),a=st.agents.zhen;
     for(const other of Object.values(st.agents))if(other.id!==a.id)other.offMap=true;
     a.action={kind,phase:'chooseSurface',started:st.tick,wait:0,restTicks:0,sleepTicks:0};
-    a.needs.sleepNeed=85;a.needs.fatigue=70;
+    a.needs.sleepNeed=kind==='sleep'?100:85;a.needs.fatigue=70; // noon: only a very high sleep need starts sleep
     const original=SP.bestSlotApproachNode;
     SP.bestSlotApproachNode=selector;
     try{E.tick();}finally{SP.bestSlotApproachNode=original;}

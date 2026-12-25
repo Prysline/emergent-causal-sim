@@ -251,7 +251,7 @@ assert.equal(W.AFFECT_SCHEMA_VERSION,'11.35.0-affect-responder-bias');
 assert.equal(W.RELATIONSHIP_SCHEMA_VERSION,'11.15.2-relationship-responder-bias');
 assert.equal(W.MEMORY_SCHEMA_VERSION,'11.94.0-sleep-observation-boundary');
 assert.equal(W.CONTAINER_KNOWLEDGE_VERSION,globalThis.SimContainerKnowledge.VERSION);
-assert.equal(E.PHYSICAL_REPLENISHMENT_VERSION,'physical-replenishment-v8');
+assert.equal(E.PHYSICAL_REPLENISHMENT_VERSION,'physical-replenishment-v9');
 assert.equal(W.DELIBERATION_SCHEMA_VERSION,'11.94.0-sleep-disturbance-evidence');
 assert.equal(E.DECISION_EVIDENCE_SCHEMA_VERSION,W.DELIBERATION_SCHEMA_VERSION);
 assert.equal(E.SLEEP_SLOT_CONFLICT_VERSION,'11.94.0-sleep-conflict-disturbance','Sleep Slot Conflict must version the Animal self-displacement + outcome-based repeat-wake contract');
