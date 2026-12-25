@@ -367,7 +367,8 @@
       }
       for(const assignment of assignments){
         const dest=st.furniture?.[assignment.target.id];
-        if(!dest?.objectContainment||!available(st,a,'furniture:'+dest.id)){noteFoodCandidateRejection('unload.destinationUnavailable',{targetId:assignment.target.id,assignmentId:assignment.id,worldCheck:true});continue;}
+        // A held carrier may be carried to a storage place that is busy now; the Action waits there.
+        if(!dest?.objectContainment||(!held&&!available(st,a,'furniture:'+dest.id))){noteFoodCandidateRejection('unload.destinationUnavailable',{targetId:assignment.target.id,assignmentId:assignment.id,worldCheck:true});continue;}
         const memory=K.readContainer(st,a,dest.id);
         const capacity=S.storageOf(dest).capacityCubicMeters;
         const observedVolume=memory?.fresh?memory.items.reduce((sum,x)=>sum+x.volumeCubicMeters,0):0;
@@ -740,7 +741,7 @@
   }
   E.registerNeedDrivenIntentChainProvider('food.hungerRecovery',foodNeedChain);
   E.containerInspectionTarget=containerInspectionTarget;
-  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v8';
+  E.PHYSICAL_REPLENISHMENT_VERSION='physical-replenishment-v9';
   E.physicalUnloadingOption=physicalUnloadingOption;
   E.validatePhysicalUnloadingChoice=validatePhysicalUnloadingChoice;
   E.registerDecisionOptionProvider('food.physicalUnloading',traceFoodProvider('food.physicalUnloading',(st,a)=>initialGroup('food.physicalUnloading',physicalUnloadingOption(st,a,{enumerate:true}),true)),490.5);

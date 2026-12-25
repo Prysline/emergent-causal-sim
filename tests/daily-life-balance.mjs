@@ -35,6 +35,17 @@ const reset=(seed=20261224)=>{E.reset(seed);const st=E.getState();return {st,a:s
   assert.equal(W.TIME.isToday({tick:100,minute:30},70),true);
   assert.equal(W.TIME.isToday({tick:100,minute:30},69),false);
 }
+{ // Human sleep schedule: about eight hours, starting late in the evening.
+  const {a,cat}=reset(),p=E.sleepProfile(a);
+  assert.equal(p.sleepNeedRecoveryPerTick,W.TIME.ratePerTick(.30));
+  assert.equal(p.sleepOpportunityThreshold,85);assert.equal(p.phaseOffsetMinutes,160);
+  assert.equal(E.sleepProfile(cat).phaseOffsetMinutes,0,'cats keep their schedule');
+  a.traits.circadianPhaseOffsetMinutes=-60;assert.equal(E.sleepProfile(a).phaseOffsetMinutes,100,'the trait adds to the species shift');
+  a.traits.circadianPhaseOffsetMinutes=0;Object.assign(a.needs,{fatigue:30,sleepNeed:75});
+  const sleepy=hour=>E.sleepPropensity(a,hour*60)>=p.sleepOpportunityThreshold;
+  assert.equal(sleepy(18),false,'no early evening sleep at an ordinary sleep need');
+  assert.equal(sleepy(3),true,'the same need is enough at night');
+}
 // Asleep and awake animals share one relief floor and one appeal recovery.
 for(const asleep of [false,true]){
   const {st,a,cat}=reset(),floor=E.PET_ANIMAL_SOCIAL_FLOOR;

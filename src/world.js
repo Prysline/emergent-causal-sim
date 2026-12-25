@@ -21,7 +21,7 @@
     alcohol:{id:'alcohol',name:'酒',icon:'🍺',phase:'liquid',drinkable:true,thirstRelief:[8,17],intoxicationFactor:1.35,evaporation:.11,loadPerUnit:.025}
   };
   const SPECIES_PROFILES={
-    human:{socialClass:'person',circadianPattern:'diurnal',sleepNeedGainPerTick:TIME.ratePerTick(.17),sleepNeedRecoveryPerTick:TIME.ratePerTick(.24),minSleepTicks:TIME.ticksFromReference(10),maxSleepTicks:TIME.ticksFromReference(330),minimumSleepNeed:28,sleepOpportunityThreshold:55,naturalWakeSleepNeed:22,noiseWakeThreshold:30},
+    human:{socialClass:'person',circadianPattern:'diurnal',circadianPhaseOffsetMinutes:160,sleepNeedGainPerTick:TIME.ratePerTick(.17),sleepNeedRecoveryPerTick:TIME.ratePerTick(.30),minSleepTicks:TIME.ticksFromReference(10),maxSleepTicks:TIME.ticksFromReference(330),minimumSleepNeed:28,sleepOpportunityThreshold:85,naturalWakeSleepNeed:22,noiseWakeThreshold:30},
     cat:{socialClass:'animal',interactionAffordances:{pet:true},circadianPattern:'crepuscular',sleepNeedGainPerTick:TIME.ratePerTick(.20),sleepNeedRecoveryPerTick:TIME.ratePerTick(.32),minSleepTicks:TIME.ticksFromReference(6),maxSleepTicks:TIME.ticksFromReference(180),minimumSleepNeed:24,sleepOpportunityThreshold:52,naturalWakeSleepNeed:26,noiseWakeThreshold:26}
   };
   const ZH={
