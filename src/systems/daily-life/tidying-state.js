@@ -2,7 +2,7 @@
   const W=window.SimWorld,A=window.SimWorldAuthoring;
   if(!W?.registerInitialStateInitializer)throw new Error('systems/daily-life/tidying-state.js requires world.js initial-state pipeline.');
   if(!['world-authoring-v20','world-authoring-v21','world-authoring-v22','world-authoring-v23','world-authoring-v24','world-authoring-v25','world-authoring-v26','world-authoring-v27','world-authoring-v28','world-authoring-v29','world-authoring-v30','world-authoring-v31','world-authoring-v32','world-authoring-v33','world-authoring-v34','world-authoring-v35'].includes(A?.VERSION))throw new Error('Tidying requires World Authoring v20 through v32.');
-  const VERSION='tidying-put-away-v3-idle-interest';
+  const VERSION='tidying-put-away-v4-wash-dishware';
   const PUT_AWAY_RETRY_TICKS=W.TIME.ticksFromReference(30);
   const clone=value=>JSON.parse(JSON.stringify(value));
   function project(st,{authoring}={}){
@@ -35,7 +35,7 @@
   // and whether they were the one who put it there. Never reads another resident's memory.
   function noteHandled(a,assignmentId,own){a.misplacedNotices[assignmentId]={own,key:null,sinceTick:null};}
   function noteSeen(st,a,assignment,object){
-    if(isInPlace(object,assignment)){delete a.misplacedNotices[assignment.id];return;}
+    if(isInPlace(object,assignment)&&!window.SimDishware.needsWash(object)){delete a.misplacedNotices[assignment.id];return;}
     const previous=a.misplacedNotices[assignment.id],key=placeKey(object);
     if(previous?.key===key)return;
     a.misplacedNotices[assignment.id]={own:previous?.own===true&&previous.key===null,key,sinceTick:st.tick};

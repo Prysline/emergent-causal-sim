@@ -99,6 +99,9 @@ assert.equal(Object.keys(SP.recomputeRooms(initial)).length,2);
 // eat Action -> physical serve -> nearby placement -> incremental intake.
 const servingDoc=A.cloneAuthoring(doc);
 delete servingDoc.entities.objects.plateB;
+servingDoc.objectStorageAssignments=servingDoc.objectStorageAssignments.filter(x=>x.objectId!=='plateB');
+for(const resident of Object.values(servingDoc.residents))if(resident.initial.knownObjectStorageAssignmentIds)
+  resident.initial.knownObjectStorageAssignmentIds=resident.initial.knownObjectStorageAssignmentIds.filter(id=>id!=='storage:plateB');
 servingDoc.entities.objects.readyMealF0.meal.edibleMassGrams=600;
 assert.equal(A.validateAuthoring(servingDoc).ok,true);
 E.configureResetStateSource('canonical-b-serving-integration',

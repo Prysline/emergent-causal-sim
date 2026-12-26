@@ -42,6 +42,7 @@ jobs:
       - run: node tests/tidying-put-away.mjs
       - run: node tests/cup-put-away.mjs
       - run: node tests/book-reading.mjs
+      - run: node tests/dish-washing.mjs
       - run: node tests/reachable-floor-placement.mjs
       - run: node tests/slot-interaction-egress.mjs
       - run: node tests/slot-bound-actor-route-origin.mjs

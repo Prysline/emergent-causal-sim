@@ -1,5 +1,9 @@
 # Architecture — Current Runtime Contract
 
+## 11.102.0 — Dish Washing
+
+Plates and cups remember that they were used until somebody washes them. A resident who puts used dishware away first takes it to a reachable water source, washes it (cup 2, plate 4 simulated minutes, less than one sip left is poured out) and then stores it; the default home now also keeps both plates on the dish rack. How much a resident cares is the new unit trait `cleanliness` (default 0.5; zhen 0.8, zhou 0.3); `tidiness` keeps deciding about everything that is only out of place. A clean plate is preferred for a meal. If only used plates are at hand, a resident with cleanliness 0.4 or more washes one first, others eat from it as it is, and nobody washes from Hunger 80 or without a reachable source. Tidying advances to v4; World Authoring stays v35. See `docs/dishware.md`.
+
 ## 11.101.0 — Book Reading
 
 Residents now fetch a book, sit down with it, read for 30 simulated minutes and leave it near the seat; the default home gives the book a place in the bookcase, so an idle book is put back by the existing Tidying rules. A stored book can be read by a resident who knows that it belongs there. How much a resident likes to read is the new unit trait `readingInterest` (default 0.5; zhou 0.5, zhen 0.25). That wish, and the evening Routine bonus, drop to zero while reading and recover over 8 hours. Nobody starts reading from Hunger 50 or Thirst 30, whatever the source, and reading stops early at Hunger 60 or Thirst 45. Reading Activity advances to v2; World Authoring stays v35. See `docs/reading-activity.md`.
@@ -79,7 +83,7 @@ Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks
 
 本頁是跨 subsystem 的**現行入口**。若與 current implementation / regression 衝突，以已實作且經測試的行為為準；`docs/archive/` 只供歷史追溯。
 
-目前 runtime marker：`11.101.0-book-reading`。
+目前 runtime marker：`11.102.0-dish-washing`。
 
 B2 Intentional Nearby Placement v5: Physical Meal Serving `eat.placeMealDish` keeps immediate legal contact placement first, otherwise selects from Action-local observed Furniture IDs using canonical support contact and finite traversal cost (initial budget 4, elapsed bound 12 ticks). Remote occupancy is not queried for selection; B1 intrinsic fit and actual capacity are checked separately, actual capacity only at contact. Retain only initial short-range observed candidate IDs (not feasibility); recompute approach each tick, reject failed targets, recheck current local contacts, then use canonical Floor fallback when exhausted. No route/feasibility cache, no new Intent, no cleanup/abort/accidental-drop migration, no B1 precision change. At B2 introduction other consumers remained unchanged; C and the R4-A1 supplement subsequently reuse the same mechanism.
 

@@ -163,11 +163,11 @@
       zhen:[10,4],zhou:[5,7],orange:[8,7]
     }))doc.residents[id].initial.placement={mode:'exact',node:p(x,y)};
     doc.objectStorageAssignments=[{id:'storage:ingredients',objectClass:'ingredient',target:{kind:'furniture',id:'pantryA'},mode:'contain'},
-      ...['cupA','cupB'].map(objectId=>({id:'storage:'+objectId,objectId,target:{kind:'furniture',id:'dishRackA'},mode:'support'})),
+      ...['cupA','cupB','plateA','plateB'].map(objectId=>({id:'storage:'+objectId,objectId,target:{kind:'furniture',id:'dishRackA'},mode:'support'})),
       {id:'storage:bookA',objectId:'bookA',target:{kind:'furniture',id:'bookshelfA'},mode:'contain'}];
     for(const id of ['zhen','zhou']){
       doc.residents[id].initial.knownOffMapIngredientSourceIds=['externalIngredientSupplyA'];
-      doc.residents[id].initial.knownObjectStorageAssignmentIds=['storage:bookA','storage:cupA','storage:cupB','storage:ingredients'];
+      doc.residents[id].initial.knownObjectStorageAssignmentIds=['storage:bookA','storage:cupA','storage:cupB','storage:ingredients','storage:plateA','storage:plateB'];
     }
     return doc;
   }

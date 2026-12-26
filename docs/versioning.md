@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.102.0 — Dish Washing
+
+Plates and cups remember that they were used until somebody washes them. A resident who puts used dishware away first takes it to a reachable water source, washes it (cup 2, plate 4 simulated minutes, less than one sip left is poured out) and then stores it; the default home now also keeps both plates on the dish rack. How much a resident cares is the new unit trait `cleanliness` (default 0.5; zhen 0.8, zhou 0.3); `tidiness` keeps deciding about everything that is only out of place. A clean plate is preferred for a meal. If only used plates are at hand, a resident with cleanliness 0.4 or more washes one first, others eat from it as it is, and nobody washes from Hunger 80 or without a reachable source. Tidying advances to v4; World Authoring stays v35. See `docs/dishware.md`.
+
 ## 11.101.0 — Book Reading
 
 Residents now fetch a book, sit down with it, read for 30 simulated minutes and leave it near the seat; the default home gives the book a place in the bookcase, so an idle book is put back by the existing Tidying rules. A stored book can be read by a resident who knows that it belongs there. How much a resident likes to read is the new unit trait `readingInterest` (default 0.5; zhou 0.5, zhen 0.25). That wish, and the evening Routine bonus, drop to zero while reading and recover over 8 hours. Nobody starts reading from Hunger 50 or Thirst 30, whatever the source, and reading stops early at Hunger 60 or Thirst 45. Reading Activity advances to v2; World Authoring stays v35. See `docs/reading-activity.md`.
@@ -77,7 +81,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.101.0-book-reading`。
+目前 overall runtime marker：`11.102.0-dish-washing`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 

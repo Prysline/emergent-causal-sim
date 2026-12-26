@@ -6,7 +6,7 @@ globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=globalThis.SimWorldAuthoring,W=globalThis.SimWorld,E=globalThis.SimEngine,SP=globalThis.SimSpatial,P=globalThis.SimPerception,T=globalThis.SimTidyingState,V=globalThis.SimValidator;
 assert.ok(Number(A.VERSION.split('v').pop())>=19,'Tidying requires at least the v19 World Authoring contract');
-assert.equal(T.VERSION,'tidying-put-away-v3-idle-interest');
+assert.equal(T.VERSION,'tidying-put-away-v4-wash-dishware');
 assert.equal(E.TIDYING_VERSION,T.VERSION);
 assert.equal(P.VISUAL_AVAILABILITY_VERSION,'perception-visual-availability-v6-coincident-object-point');
 assert.equal(E.EMERGENCY_PREEMPTIBLE.has('putAwayObject'),true);
