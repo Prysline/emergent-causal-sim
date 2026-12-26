@@ -40,7 +40,7 @@ assert.equal(cup.ok,true);assert.equal(cup.meta.nestingUnsupported,true);assert.
 
 // Furniture nothing sits in or on is deletable even when assignments point at it.
 const noRack=M.deleteFurniture(base,{furnitureId:'dishRackA'});ok(noRack);
-assert.equal(noRack.meta.removedStorageAssignments,2);
+assert.equal(noRack.meta.removedStorageAssignments,4);
 assert.deepEqual(noRack.candidate.objectStorageAssignments.map(x=>x.id),['storage:bookA','storage:ingredients']);
 assert.deepEqual(noRack.candidate.residents.zhou.initial.knownObjectStorageAssignmentIds,['storage:bookA','storage:ingredients']);
 runtimeClean(noRack.candidate);

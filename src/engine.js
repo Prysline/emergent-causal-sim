@@ -547,7 +547,7 @@
   function moveToExact(a,p,reason){if(atSpatialPosition(a,p))return true;a.action.spatialGoal={...p};moveToward(a,p,reason);return false;}
 
   function applyIngestion(a,r,amount,causeIds=[]){const def=RESOURCE_TYPES[r];if(!def||amount<=0)return;if(def.hungerRelief){const[lo,hi]=def.hungerRelief;a.needs.hunger=clamp(a.needs.hunger-rand(lo,hi)*Math.min(1,amount/6));}if(def.thirstRelief){const[lo,hi]=def.thirstRelief;a.needs.thirst=clamp(a.needs.thirst-rand(lo,hi)*Math.min(1,amount/6));}if(def.intoxicationFactor){a.status.intoxication=clamp(a.status.intoxication+amount*def.intoxicationFactor+rand(1,5));const e=addEvent(`${a.name}的醉酒程度上升至 ${Math.round(a.status.intoxication)}。`,'warn',causeIds,{actor:a.id,status:'intoxication',resource:r,value:a.status.intoxication,coordination:coordination(a)});a.causes.intoxication=e;}}
-  function consumeFrom(a,fromId,r,amount,label){const taken=takeResource(fromId,r,amount);if(taken<=0)return false;const e=addEvent(`${a.name}${label}`,'good',[resourceCause(fromId,r)].filter(Boolean),{actor:a.id,action:r==='food'?'eat':r==='water'?'drinkWater':'drinkAlcohol',resource:r,from:fromId,amount:taken,position:positionRef(a.position)});applyIngestion(a,r,taken,[e]);return true;}
+  function consumeFrom(a,fromId,r,amount,label){const taken=takeResource(fromId,r,amount);if(taken<=0)return false;window.SimDishware?.markUsed(state.objects[fromId]);const e=addEvent(`${a.name}${label}`,'good',[resourceCause(fromId,r)].filter(Boolean),{actor:a.id,action:r==='food'?'eat':r==='water'?'drinkWater':'drinkAlcohol',resource:r,from:fromId,amount:taken,position:positionRef(a.position)});applyIngestion(a,r,taken,[e]);return true;}
   function pourIntoHeld(a,sourceId,r,difficulty=.9){if(!a.held||!actorCanTransfer(a,sourceId,a.held,'fill'))return false;const desired=Math.min(capacityLeft(a.held),rand(9,16));if(desired<=0)return false;const pc=precisionCheck(a,difficulty,SP.floorSlipRiskAt(state,a.position)*.08),attempt=addEvent(`${a.name}嘗試把${resourceName(r)}從${endpointName(sourceId)}倒進${endpointName(a.held)}。`,'normal',a.causes.intoxication?[a.causes.intoxication]:[],{actor:a.id,action:'pour',resource:r,from:sourceId,to:a.held,successChance:pc.success,roll:pc.roll,coordination:pc.coord,position:positionRef(a.position)});if(pc.ok){const moved=transferResource(r,sourceId,a.held,desired),e=addEvent(`${a.name}順利把${resourceName(r)}倒進${endpointName(a.held)}。`,'good',[attempt],{actor:a.id,resource:r,from:sourceId,to:a.held,amount:moved});setResourceCause(a.held,r,e);return moved>0;}const available=isFinite(amountAt(sourceId,r))?Math.min(desired,amountAt(sourceId,r)):desired,kept=transferResource(r,sourceId,a.held,available*rand(.2,.55)),tileId=tileEndpointId(a.position),spilled=transferResource(r,sourceId,tileId,Math.max(0,available-kept)),f=addEvent(`${a.name}倒${resourceName(r)}時灑掉了一部分。`,'warn',[attempt],{actor:a.id,reason:'coordination',resource:r,amount:spilled,coordination:pc.coord,position:positionRef(a.position)});if(spilled>0)setResourceCause(tileEndpointId(a.position),r,f);return kept>0||spilled>0;}
 
   function containersByRole(role){return Object.values(state.objects).filter(c=>SP.hasRole(c,role));}
@@ -601,7 +601,7 @@
         return {plate,d:observed?targetTraversalCost(a,target,'pickup'):Infinity};
       })
       .filter(item=>Number.isFinite(item.d))
-      .sort((x,y)=>x.d-y.d||x.plate.id.localeCompare(y.plate.id));
+      .sort((x,y)=>Number(window.SimDishware.needsWash(x.plate))-Number(window.SimDishware.needsWash(y.plate))||x.d-y.d||x.plate.id.localeCompare(y.plate.id));
     return plates[0]?.plate||null;
   }
   function edibleFoodContainers(a){return Object.values(state.objects).filter(c=>c.canEatFrom&&(c.contents?.food||0)>.05&&(!holderOf(c.id)||holderOf(c.id)?.id===a?.id));}
@@ -1121,7 +1121,21 @@
       if(!holdObject(a,p.container)){abortAction(a,'無法拿起餐盤',{dropHeld:false});return;}
       releaseReservation('object:'+p.container,a);
       addEvent(a.name+'拿起了'+endpointName(p.container)+'。','normal',[p.mealStartEventId].filter(Boolean),{actor:a.id,action:'takeServingDish',container:p.container,position:positionRef(a.position)});
+      const source=window.SimDishware.washesBeforeEating(a,state.objects[p.container])?window.SimDishware.washSource(state,a):null;
+      if(source){p.washSourceId=source.id;p.phase='toWashDish';return;}
       p.phase='toMealServe';return;
+    }
+    if(p.phase==='toWashDish'||p.phase==='washDish'){
+      if(a.held!==p.container){abortAction(a,'失去盛餐用餐盤',{dropHeld:false});return;}
+      if(window.SimDishware.tooHungryToWash(a)||!state.sources[p.washSourceId]){p.phase='toMealServe';return;}
+      if(p.phase==='toWashDish'){
+        if(!moveToInteraction(a,{kind:'source',id:p.washSourceId},'先去洗餐盤','fill'))return;
+        p.phase='washDish';return;
+      }
+      const washed=stepWashHeld(a,p);
+      if(washed===null){p.phase='toWashDish';return;}
+      if(washed)p.phase='toMealServe';
+      return;
     }
     if(p.phase==='toMealServe'){
       if(a.held!==p.container){abortAction(a,'失去盛餐用餐盤',{dropHeld:false});return;}
@@ -1158,6 +1172,7 @@
       releaseReservation('object:'+originalMealId,a);
       if(sourcePot)releaseReservation('object:'+sourcePot.id,a);
       if(!result.served){abortAction(a,'盛餐條件已失效：'+result.reason);return;}
+      window.SimDishware.markUsed(plate);
       if(originalContainerId)rememberOwnTransfer(a,originalMealId,originalContainerId,result.full?null:originalContainerId);
       rememberOwnTransfer(a,result.servedMealId,null,p.container);
       const e=addEvent(a.name+'將'+result.actualGrams+' 公克餐點盛入'+endpointName(p.container)+'。','good',
@@ -1751,6 +1766,21 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     }
     abortAction(a,'未知的容器轉移階段');
   }
+  // One tick of washing the held dishware. Returns null away from the source, true once it is clean.
+  function stepWashHeld(a,p){
+    const object=state.objects[a.held];
+    if(!SP.isAtInteraction(state,a,{kind:'source',id:p.washSourceId},'fill')){delete p.washTicks;return null;}
+    p.washTicks=(p.washTicks||0)+1;
+    if(p.washTicks<window.SimDishware.washTicks(object))return false;
+    const poured={},causes=[];
+    for(const [r,amount] of Object.entries({...object.contents})){
+      const cause=resourceCause(object.id,r);if(cause)causes.push(cause);
+      poured[r]=takeResource(object.id,r,amount);setResourceCause(object.id,r,null);
+    }
+    delete object.needsWash;delete p.washTicks;
+    addEvent(a.name+'洗好了'+object.name+'。','good',causes,{actor:a.id,action:'washObject',objectId:object.id,source:p.washSourceId,poured,position:positionRef(a.position)});
+    return true;
+  }
   function putAwayDestinationValid(assignment,dest){return assignment?.mode==='support'?dest?.supportsObjects===true:dest?.objectContainment===true;}
   function noteBookPutAway(a,object){if(object.affordances?.includes('read'))a.metrics.lastBookPutAwayTick=state.tick;}
   function stepPutAwayObject(a,p){
@@ -1776,9 +1806,25 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
       if(!SP.isAtInteraction(state,a,{kind:'object',id:object.id},'pickup')||!holdObject(a,object.id)){fail('無法在合法位置拿取物件');return;}
       releaseReservation('object:'+object.id,a);
       recordMaterialCause(object.id,addEvent(a.name+'拿起了'+endpointName(object.id)+'，準備歸位。','normal',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,action:'takeForPutAway'}));
+      if(window.SimDishware.needsWash(object)){
+        const source=window.SimDishware.washSource(state,a);
+        if(!source){fail('目前沒有可用的清洗位置');return;}
+        p.washSourceId=source.id;p.phase='toWash';return;
+      }
       p.phase='toStorage';return;
     }
     if(a.held!==p.targetObject){fail('搬運中失去目標物件',{dropHeld:false});return;}
+    if(p.phase==='toWash'||p.phase==='wash'){
+      if(!state.sources[p.washSourceId]){fail('清洗位置已不存在');return;}
+      if(p.phase==='toWash'){
+        if(!moveToInteraction(a,{kind:'source',id:p.washSourceId},'帶餐具去清洗','fill'))return;
+        p.phase='wash';return;
+      }
+      const washed=stepWashHeld(a,p);
+      if(washed===null){p.phase='toWash';return;}
+      if(washed)p.phase='toStorage';
+      return;
+    }
     if(p.phase==='toStorage'){
       if(assignment.mode==='support'?!approachWorkspaceSupport(a,p,dest.id,'前往指定檯面',fail):!moveToInteraction(a,{kind:'furniture',id:dest.id},'前往指定收納處'))return;
       p.phase='store';return;

@@ -1,7 +1,7 @@
 (() => {
   const W=window.SimWorld;
   if(!W?.registerInitialStateInitializer)throw new Error('release.js requires world.js initial-state pipeline.');
-  const VERSION='11.101.0-book-reading';
+  const VERSION='11.102.0-dish-washing';
 
   W.VERSION=VERSION;
   W.registerInitialStateInitializer('release.version',(st)=>{

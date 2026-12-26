@@ -10,7 +10,7 @@ Missing keys are allowed and remain absent through authoring, normalization, ser
 | --- | --- | --- |
 | `alcoholLike`, `social`, `animalAffinity`, `curious` | finite number [0,1] | 0 |
 | `careful` | finite number [0,1] | 0.55 |
-| `tidiness`, `readingInterest` | finite number [0,1] | 0.5 |
+| `tidiness`, `cleanliness`, `readingInterest` | finite number [0,1] | 0.5 |
 | `exertionSensitivity`, `recoveryRate`, `sleepRecoveryRate` | finite nonnegative multiplier | 1 |
 | `circadianPattern` | diurnal / nocturnal / crepuscular | null (existing Species Profile) |
 | `circadianPhaseOffsetMinutes` | finite number | 0 |

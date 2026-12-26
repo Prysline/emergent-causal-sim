@@ -17,6 +17,9 @@ function fixture({cooking=false}={}){
   // Exercise the production B serving plate; narrow the physical capacity
   // only for this independent capacity regression fixture.
   delete doc.entities.objects.plateB;
+  doc.objectStorageAssignments=doc.objectStorageAssignments.filter(x=>x.objectId!=='plateB');
+  for(const resident of Object.values(doc.residents))if(resident.initial.knownObjectStorageAssignmentIds)
+    resident.initial.knownObjectStorageAssignmentIds=resident.initial.knownObjectStorageAssignmentIds.filter(id=>id!=='storage:plateB');
   doc.entities.objects.plateA.objectStorage.capacityCubicMeters=.00012;
   if(cooking){
     delete doc.entities.objects.readyMealF0;

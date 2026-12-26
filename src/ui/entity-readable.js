@@ -95,7 +95,8 @@
     ]):'';
     const contained=o.objectContainment===true?Object.values(st.objects||{}).filter(item=>item.containedBy===id):[];
     const cargo=contained.length?chipsCard('收納物',contained.map(item=>entityChip('object',item.id,item.name,item.icon||'◻'))):'';
-    return `${hero(o.icon||'◻',o.name||id,where)}${resource}${food}${storageCard(st,o)}${cargo}${chipsCard('可以怎麼使用',abilities.map(x=>`<span class="tag">${esc(x)}</span>`),'目前沒有特別標示的用途。')}${recentCard(st,'object',id)}`;
+    const dishes=window.SimDishware?.isDishware(o)?factCard('清潔',[fact('狀態',window.SimDishware.needsWash(o)?'用過，還沒洗':'乾淨')]):'';
+    return `${hero(o.icon||'◻',o.name||id,where)}${dishes}${resource}${food}${storageCard(st,o)}${cargo}${chipsCard('可以怎麼使用',abilities.map(x=>`<span class="tag">${esc(x)}</span>`),'目前沒有特別標示的用途。')}${recentCard(st,'object',id)}`;
   }
   function sourceView(st,id){
     const o=st.sources?.[id];if(!o)return '';
