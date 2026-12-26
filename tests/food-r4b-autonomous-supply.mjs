@@ -1,6 +1,7 @@
 // R4-B1/B2: actual normal production decisions, no forced Action in autonomous cases.
 import assert from 'node:assert/strict';
 import {loadProductionBefore} from './helpers/production-loader.mjs';
+import {removeFurniture} from './helpers/remove-furniture.mjs';
 
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
@@ -28,7 +29,7 @@ function reset(units=2,known=true,{multipleStorage=false}={}){
   // A deliberately isolated one-storage scene for the supply lifecycle. The
   // separate multi-storage case retains the canonical B bookshelf and pantry.
   // Do not remove capabilities from a definition or falsify observations.
-  if(!multipleStorage)delete authored.furniture.bookshelfA;
+  if(!multipleStorage)removeFurniture(authored,'bookshelfA');
   authored.offMapIngredientSources[SOURCE].availableUnits=units;
   if(!known)authored.residents.zhen.initial.knownOffMapIngredientSourceIds=[];
   assert.equal(A.validateAuthoring(authored).ok,true);

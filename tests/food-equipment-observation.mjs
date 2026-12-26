@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {loadProductionBefore} from './helpers/production-loader.mjs';
+import {removeFurniture} from './helpers/remove-furniture.mjs';
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const E=SimEngine,A=SimWorldAuthoring,W=SimWorld,SP=SimSpatial,P=SimPerception,V=SimValidator,K=SimContainerKnowledge;
@@ -9,7 +10,7 @@ const copy=x=>JSON.parse(JSON.stringify(x));
 function reset({food=false,supplyOnly=false,cargo=false}={}){
   doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);delete doc.entities.objects.readyMealF0;
   if(!food)delete doc.entities.objects.ingredientA1;
-  if(supplyOnly){delete doc.entities.objects.potA;delete doc.furniture.bookshelfA;}
+  if(supplyOnly){delete doc.entities.objects.potA;removeFurniture(doc,'bookshelfA');}
   if(cargo)doc.entities.objects.unloadWitness=SimIngredient.createIngredientObject({id:'unloadWitness',typeId:'A',containedBy:'basketA'});
   E.reset(20260911);const st=E.getState(),a=st.agents.zhen;
   for(const other of Object.values(st.agents))if(other!==a)other.offMap=true;

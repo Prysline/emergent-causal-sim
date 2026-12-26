@@ -9,9 +9,11 @@ const events=action=>E.getState().events.filter(event=>event.data?.action===acti
 const isolate=st=>{for(const a of Object.values(st.agents))if(a.id!=='zhen')a.offMap=true;};
 const quiet=a=>{Object.assign(a.needs,{hunger:0,thirst:0,fatigue:0,sleepNeed:0,social:0,stimulation:0,relaxation:0});a.traits.alcoholLike=0;a.traits.social=0;a.traits.animalAffinity=0;};
 function armRead(st,a,units=0){
-  a.position={...SP.bestInteractionPositionResult(st,a,{kind:'object',id:'bookA'},'read').position};
+  // Start with the book in hand, already reading; fetching and seating belong to book-reading.mjs.
+  a.position={...SP.bestInteractionPositionResult(st,a,{kind:'object',id:'bookA'},'pickup').position};
+  delete st.objects.bookA.supportId;a.held='bookA';
   a.action=E.buildAction(a,{id:'read',targetObject:'bookA'});
-  assert.equal(a.action?.phase,'reading');
+  assert.equal(a.action?.phase,'toBook');a.action.phase='reading';
   a.action.feedbackUnits=units;
   E.ensureIntentForAction(st,a);
 }
@@ -35,9 +37,9 @@ let st=E.getState(),a=st.agents.zhen;
 isolate(st);quiet(a);
 assert.equal(a.activityEpisode,null);
 assert.equal(Object.prototype.hasOwnProperty.call(st,'activityEpisode'),false,'Activity Continuity must remain Agent-private');
-armRead(st,a,1);
+armRead(st,a,14); // Half a session: resume evidence grows with progress.
 E.tick();st=E.getState();a=st.agents.zhen;
-assert.equal(a.action?.feedbackUnits,2);
+assert.equal(a.action?.feedbackUnits,15);
 const episodeId=a.activityEpisode?.id;
 assert.ok(episodeId,'first realized unfinished read must establish one canonical episode');
 assert.equal(a.activityEpisode.lifecycle,'ongoing');
@@ -53,7 +55,7 @@ assert.equal(a.action?.kind,'drinkWater','emergency thirst must use the existing
 assert.equal(a.activeIntent?.source?.type,'emergency');
 assert.equal(a.activityEpisode.id,episodeId,'suspension must preserve episode identity');
 assert.equal(a.activityEpisode.lifecycle,'suspended');
-assert.deepEqual(a.activityEpisode.suspendedProgress,{feedbackUnits:realizedBeforeSuspend,feedbackGoal:6});
+assert.deepEqual(a.activityEpisode.suspendedProgress,{feedbackUnits:realizedBeforeSuspend,feedbackGoal:E.READING.SESSION_TICKS});
 assert.equal(a.activityEpisode.boundActionStartedTick,null);
 assert.ok(events('activitySuspended').some(event=>event.data.activityEpisodeId===episodeId&&event.data.emergencyNeed==='thirst'));
 assert.ok(events('intentPreempt').some(event=>event.data.priorActionKind==='read'&&event.data.emergencyNeed==='thirst'),'read suspension must still be followed by the canonical emergency preemption event');
@@ -78,7 +80,7 @@ assert.equal(a.activityEpisode.suspendedProgress,null,'progress must not remain 
 assert.equal(a.activityEpisode.boundActionStartedTick,a.action.started);
 assert.ok(events('activityResumed').some(event=>event.data.activityEpisodeId===episodeId));
 
-for(let i=0;i<10&&a.activityEpisode.lifecycle!=='completed';i++){E.tick();st=E.getState();a=st.agents.zhen;}
+for(let i=0;i<E.READING.SESSION_TICKS*3&&a.activityEpisode.lifecycle!=='completed';i++){E.tick();st=E.getState();a=st.agents.zhen;}
 assert.equal(a.activityEpisode.id,episodeId);
 assert.equal(a.activityEpisode.lifecycle,'completed','domain natural completion must terminate the same episode');
 assert.equal(a.activityEpisode.suspendedProgress,null);

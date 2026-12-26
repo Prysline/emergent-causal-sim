@@ -984,7 +984,11 @@
         action=available?{...base,phase:'toStation',ingredientId:context.ingredient.id,stationId:context.station.id,potId:context.pot.id,sourceId:context.sourceId,inputMode:'loadPot',recipeId:C.RECIPE_ID,progressTicks:0,pickupEventId:null,inputEventId:null}:null;
         break;
       }
-      case'read':{const object=state.objects?.[choice.targetObject],target=object?{kind:'object',id:object.id}:null,valid=a.kind==='human'&&object?.affordances?.includes('read')&&Number.isFinite(targetTraversalCost(a,target,'read'));action=valid?{...base,phase:SP.isAtInteraction(state,a,target,'read')?'reading':'move',targetObject:object.id,feedbackUnits:0,feedbackGoal:6}:null;break;}
+      case'read':{
+        const E=window.SimEngine,object=state.objects?.[choice.targetObject];
+        if(Number.isFinite(E.readableAccess?.(state,a,object)?.traversalCost))action={...base,phase:'toBook',targetObject:object.id,feedbackUnits:0,feedbackGoal:E.READING.SESSION_TICKS};
+        break;
+      }
       case'wander':{const t=choice.targetTile||randomFloorTile(a);action={...base,phase:'move',targetTile:t?SP.clonePos(t):null,oneShot:true};break;}
       case'restockContainer':{const j=choice.job;if(j)action={...base,phase:j.strategy==='carryContainer'?'toContainer':'toCarrier',destinationId:j.destinationId,sourceId:j.sourceId,sourceKind:j.sourceKind,resource:j.resource,strategy:j.strategy,carrierId:j.carrierId||null};break;}
       case'externalSupply':{
@@ -1426,17 +1430,51 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     finishAction(a,{dropHeld:false});
   }
   function stepGroom(a){let ingested=0;for(const [r,v] of Object.entries({...a.contacts.paws})){const m=v*rand(.45,.75);a.contacts.paws[r]-=m;if(a.contacts.paws[r]<.001)delete a.contacts.paws[r];ingested+=m;if(m>0)applyIngestion(a,r,m,[]);}a.needs.groomingNeed=clamp(a.needs.groomingNeed-rand(18,30));applyExertion(a,.08,'舔毛');addEvent(`${a.name}舔了舔腳掌和身上的毛。${ingested>0?'也因此吞下了一些沾在毛上的東西。':''}`,'good',[],{actor:a.id,action:'groom',amount:ingested});finishAction(a,{dropHeld:false});}
+  const READ_SEAT_MIN_QUALITY=.45,READ_SEAT_QUALITY_WEIGHT=20;
+  function readingSeat(a,excluded=[]){
+    const seats=SP.restTargets(state,a).filter(seat=>seat.kind==='slot'&&seat.posture==='sitting'&&seat.quality>=READ_SEAT_MIN_QUALITY&&!excluded.includes(seat.id));
+    const costs=SP.traversalCosts(state,a,seats.map(seat=>seat.position));
+    return seats.map((seat,i)=>({seat,score:costs[i]-READ_SEAT_QUALITY_WEIGHT*seat.quality})).filter(x=>Number.isFinite(x.score))
+      .sort((x,y)=>x.score-y.score||x.seat.id.localeCompare(y.seat.id))[0]?.seat||null;
+  }
+  // Fetch the book, sit down where it is comfortable, read, then leave it within reach of the seat.
   function stepRead(a,p){
-    const object=state.objects?.[p.targetObject],target=object?{kind:'object',id:object.id}:null;
-    if(a.kind!=='human'||!object?.affordances?.includes('read')){abortAction(a,'原本的閱讀物件已經無法閱讀',{dropHeld:false});return;}
-    if(p.phase==='move'){if(!moveToInteraction(a,target,`前往${object.name}的閱讀位置`,'read'))return;p.phase='reading';return;}
-    if(p.phase==='reading'){
-      if(!SP.isAtInteraction(state,a,target,'read')){p.phase='move';return;}
-      p.feedbackUnits=(p.feedbackUnits||0)+1;
-      if(p.feedbackUnits>=(p.feedbackGoal||6)){addEvent(`${a.name}讀了一會兒${object.name}。`,'good',[],{actor:a.id,action:'read',target:object.id,feedbackUnits:p.feedbackUnits,entities:[`object:${object.id}`],position:positionRef(a.position)});finishAction(a,{dropHeld:false});}
-      return;
+    const E=window.SimEngine,object=state.objects?.[p.targetObject],target=object?{kind:'object',id:object.id}:null;
+    if(a.kind!=='human'||!object?.affordances?.includes('read')){abortAction(a,'原本的閱讀物件已經無法閱讀',{dropHeld:!!object&&a.held===object.id});return;}
+    if(p.phase==='toBook'){
+      if(a.held===object.id){p.phase='chooseSeat';return;}
+      if(holderOf(object.id)||!reserve('object:'+object.id,a)){abortAction(a,'書正被別人使用',{dropHeld:false});return;}
+      if(!moveToInteraction(a,target,'前往拿'+object.name,'pickup'))return;
+      const from=object.containedBy||object.supportId||'floor';
+      if(!holdObject(a,object.id)){abortAction(a,'無法在合法位置拿取物件',{dropHeld:false});return;}
+      releaseReservation('object:'+object.id,a);p.phase='chooseSeat';
+      recordMaterialCause(object.id,addEvent(a.name+'拿起了'+object.name+'，準備閱讀。','normal',[materialCause(object)],{actor:a.id,action:'takeForReading',objectId:object.id,from,position:positionRef(a.position)}));return;
     }
-    abortAction(a,'未知的閱讀階段',{dropHeld:false});
+    if(a.held!==object.id){abortAction(a,'手上已經沒有要讀的書',{dropHeld:false});return;}
+    if(p.phase==='chooseSeat'){
+      const seat=readingSeat(a,p.excludedSeats);
+      if(!seat){p.phase='reading';return;}
+      if(!reserve('slot:'+seat.id,a)){(p.excludedSeats??=[]).push(seat.id);return;}
+      p.seat={id:seat.id,position:{...seat.position}};p.phase='toSeat';return;
+    }
+    if(p.phase==='toSeat'){
+      const slot=SP.getSlot(state,p.seat.id),leaveSeat=()=>{releaseReservation('slot:'+p.seat.id,a);(p.excludedSeats??=[]).push(p.seat.id);p.phase='chooseSeat';};
+      if(!slot){leaveSeat();return;}
+      if(!atCurrentSlotApproach(a,slot)&&!moveToExact(a,p.seat.position,'拿書前往座位'))return;
+      if(!SP.slotAvailable(state,slot.id,a.id)||!SP.slotPoseFits?.(slot,a,'sitting')){leaveSeat();return;}
+      sitOn(a,slot);p.phase='reading';return;
+    }
+    if(p.phase==='reading'){
+      a.metrics.lastReadTick=state.tick;
+      p.feedbackUnits=(p.feedbackUnits||0)+1;
+      const stoppedFor=p.feedbackUnits<p.feedbackGoal?E.readingStopNeed(a):null;
+      if(p.feedbackUnits<p.feedbackGoal&&!stoppedFor)return;
+      const seatId=a.posture?.slotId||null,readEventId=addEvent(stoppedFor?`${a.name}覺得${stoppedFor==='hunger'?'餓':'渴'}了，先不讀${object.name}。`:`${a.name}讀了一會兒${object.name}。`,'good',[],{actor:a.id,action:'read',target:object.id,feedbackUnits:p.feedbackUnits,stoppedFor,seatId,entities:[`object:${object.id}`],position:positionRef(a.position)});
+      const placement=SP.releaseHeldObjectBesideSeat(state,a)||releaseHeld(a);
+      recordMaterialCause(object.id,addEvent(`${a.name}把${object.name}留在${placement.supportId?endpointName(placement.supportId):'附近的地上'}。`,'normal',[readEventId],{actor:a.id,action:'leaveReading',objectId:object.id,supportId:placement.supportId,position:positionRef(placement.node)}));
+      finishAction(a,{dropHeld:false});return;
+    }
+    abortAction(a,'未知的閱讀階段');
   }
   function stepWander(a,p){if(!p.targetTile){finishAction(a,{dropHeld:false});return;}if(moveToExact(a,p.targetTile,'閒晃'))finishAction(a,{dropHeld:false});}
 
@@ -1714,6 +1752,7 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     abortAction(a,'未知的容器轉移階段');
   }
   function putAwayDestinationValid(assignment,dest){return assignment?.mode==='support'?dest?.supportsObjects===true:dest?.objectContainment===true;}
+  function noteBookPutAway(a,object){if(object.affordances?.includes('read'))a.metrics.lastBookPutAwayTick=state.tick;}
   function stepPutAwayObject(a,p){
     const fail=(reason,options)=>{window.SimTidyingState.deferPutAway(state,a,p.storageAssignmentId);abortAction(a,reason,options);};
     const assignment=state.objectStorageAssignments?.find(item=>item.id===p.storageAssignmentId);
@@ -1747,12 +1786,12 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     if(p.phase==='store'&&assignment.mode==='support'){
       const placement=SP.releaseHeldObjectOnSupport(state,a,dest.id);
       if(!placement){fail('指定檯面目前放不下物件');return;}
-      recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'放回'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,supportId:dest.id,position:positionRef(placement.node),action:'putAwayObject'}));
+      noteBookPutAway(a,object);recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'放回'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,supportId:dest.id,position:positionRef(placement.node),action:'putAwayObject'}));
       finishAction(a,{dropHeld:false});return;
     }
     if(p.phase==='store'){
       if(!SP.isAtInteraction(state,a,{kind:'furniture',id:dest.id},'default')||!containHeldObject(a,dest.id)){fail('無法在指定收納處放入物件');return;}
-      recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'收進'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,action:'putAwayObject'}));
+      noteBookPutAway(a,object);recordMaterialCause(object.id,addEvent(a.name+'把'+endpointName(object.id)+'收進'+endpointName(dest.id)+'。','good',[materialCause(object)],{actor:a.id,objectId:object.id,storageAssignmentId:assignment.id,destinationId:dest.id,action:'putAwayObject'}));
       finishAction(a,{dropHeld:false});return;
     }
     fail('未知的收納階段');
@@ -1777,8 +1816,6 @@ const heldPlateRequired=!!p.container&&['toFood','serve','chooseSeat','toSeat','
     return Object.values(state.agents).some(other=>{
       if(other.id===a.id||other.offMap)return false;
       const action=other.action;
-      if(action?.kind==='read'&&action.phase==='reading'&&action.targetObject===object.id)
-        return SP.isAtInteraction(state,other,{kind:'object',id:object.id},'read');
       if(['drinkWater','drinkAlcohol'].includes(action?.kind)&&action.phase==='drink'&&action.targetObject===object.id)
         return SP.isAtInteraction(state,other,{kind:'object',id:object.id},'drinkFrom');
       if(action?.kind==='eat'&&['eatingMeal','serveMeal'].includes(action.phase)){

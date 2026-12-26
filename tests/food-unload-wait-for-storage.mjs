@@ -1,6 +1,7 @@
 // A resident coming home with Ingredients keeps carrying them and waits while the storage place is busy.
 import assert from 'node:assert/strict';
 import {loadProductionBefore} from './helpers/production-loader.mjs';
+import {removeFurniture} from './helpers/remove-furniture.mjs';
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=SimWorldAuthoring,W=SimWorld,E=SimEngine,SP=SimSpatial,K=SimContainerKnowledge,I=SimIngredient,V=SimValidator,P=SimPerception;
@@ -16,7 +17,7 @@ const valid=st=>assert.deepEqual(V.validateState(st).issues,[]);
 function comeHome(){
   doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);
   for(const id of ['readyMealF0','ingredientA1','potA'])delete doc.entities.objects[id];
-  delete doc.furniture.bookshelfA;
+  removeFurniture(doc,'bookshelfA');
   for(const id of ['basketA','basketSmallA'])doc.entities.objects[id].objectStorage.capacityCubicMeters=UNIT*2.5;
   E.reset(20261220);
   const st=E.getState(),a=st.agents.zhen;

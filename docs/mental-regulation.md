@@ -59,7 +59,7 @@ Relaxation 現在正式將 `mentalLoad` 與 `relaxationProvision` 保留成兩�
 
 ## Deliberation evidence
 
-Mental Regulation 使用既有 `registerDecisionOptionProvider(...)` extension seam，把 `wander` / `read` concrete Action 提供為有 Mental Regulation provenance 的候選。Stimulation / Relaxation 各自轉成 bounded `0..1` evidence，並以兩個獨立 `need` contributors 進入既有 initial Deliberation / Decision Evidence；Need 本身不 hard-trigger Action。
+Mental Regulation 使用既有 `registerDecisionOptionProvider(...)` extension seam，把 `wander` / `read` concrete Action 提供為有 Mental Regulation provenance 的候選。Stimulation / Relaxation 各自轉成 bounded `0..1` evidence，並以兩個獨立 `need` contributors 進入既有 initial Deliberation / Decision Evidence；Need 本身不 hard-trigger Action。11.101.0 起，`read` 候選另以個人特質 `readingInterest` 與「剛讀完歸零、8 小時恢復」為主要動機，兩個 Need contributors 改為加分；公式見 `docs/reading-activity.md`。
 
 Initial `0 / 0` 仍不會在 reset 當下憑空增加候選。第一個 eligible awake tick 完成後，Stimulation baseline 已成為 canonical Need，因此後續新的 Deliberation 可以合法看見它。這不建立第二套 decision system，也不改寫 `rest`：既有 `rest` 與 Fatigue physiology 仍由各自 authority 擁有。
 

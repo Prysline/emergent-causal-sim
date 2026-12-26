@@ -193,7 +193,8 @@
       noteFoodDetail('furniture.knownInspectionHistory',{targetId:f.id,observedTick:record.observedTick,sourceEventId:record.sourceEventId});
       return {kind:'observation',key:'fixedStorageInspectionHistory',role:'evidence',sourceId:f.id,observedTick:record.observedTick,sourceEventId:record.sourceEventId};
     }
-    const assignment=T?.knownAssignments(st,a).filter(x=>x.target?.kind==='furniture'&&x.target.id===f.id&&x.mode==='contain').sort((x,y)=>x.id.localeCompare(y.id))[0];
+    // Only an ingredient storage place says anything about food; a bookcase that keeps one book does not.
+    const assignment=T?.knownAssignments(st,a).filter(x=>x.objectClass==='ingredient'&&x.target?.kind==='furniture'&&x.target.id===f.id&&x.mode==='contain').sort((x,y)=>x.id.localeCompare(y.id))[0];
     if(!assignment)return null;
     noteFoodDetail('furniture.knownStorageAssignment',{targetId:f.id,assignmentId:assignment.id});
     return {kind:'knownStorageAssignment',key:assignment.id,role:'evidence',assignmentId:assignment.id,sourceId:f.id};

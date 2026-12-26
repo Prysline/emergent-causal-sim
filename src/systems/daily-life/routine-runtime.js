@@ -9,7 +9,7 @@
     R.ensureRoutineState(st,agent);
     const active=R.activeAnchorFor(agent,'read',st?.minute);if(!active)return null;
     const opportunity=E.bestReadableObjectOpportunity(st,agent);if(!opportunity)return null;
-    const baseScore=R.scoreForEvidence(active.evidence),score=Math.max(0,baseScore-opportunity.accessPenalty);
+    const baseScore=R.scoreForEvidence(active.evidence)*E.readAppeal(st,agent),score=Math.max(0,baseScore-opportunity.accessPenalty);
     return {
       id:'read',targetObject:opportunity.targetObject,score,
       why:['目前時間符合自己的日常閱讀傾向','Routine 只提供有限偏好；仍由 Deliberation 與其他候選競爭'],

@@ -2,7 +2,7 @@
   const E=window.SimEngine,W=window.SimWorld,SP=window.SimSpatial,S=window.SimActivityContinuityState;
   if(!E||!W||!SP||!S)throw new Error('systems/activity-continuity/runtime.js requires Engine, World, Spatial, and Activity Continuity state.');
   if(!E.registerDecisionOptionProvider||!E.registerRuntimeHook)throw new Error('Activity Continuity requires decision-option and runtime-hook contracts.');
-  if(typeof E.readAccessPenalty!=='function')throw new Error('Activity Continuity requires canonical read access penalty.');
+  if(typeof E.readAccessPenalty!=='function'||typeof E.readableAccess!=='function')throw new Error('Activity Continuity requires canonical read access penalty.');
   if(!E.EMERGENCY_PREEMPTIBLE||typeof E.emergencyChoice!=='function')throw new Error('Activity Continuity requires canonical emergency preemption policy.');
 
   const VERSION=S.VERSION;
@@ -15,7 +15,7 @@
     const targetId=episode?.target?.id,object=targetId?st?.objects?.[targetId]:null;
     if(!object)return {valid:false,permanent:true,reason:'target-missing',object:null,result:null};
     if(a?.kind!=='human'||!object.affordances?.includes('read'))return {valid:false,permanent:true,reason:'read-affordance-missing',object,result:null};
-    const result=SP.bestInteractionPositionResult?.(st,a,{kind:'object',id:targetId},'read')||null;
+    const result=E.readableAccess(st,a,object);
     return Number.isFinite(result?.traversalCost)?{valid:true,permanent:false,reason:null,object,result}:{valid:false,permanent:false,reason:'temporarily-unreachable',object,result:null};
   }
   function progressRatio(progress){return Math.max(0,Math.min(1,(Number(progress?.feedbackUnits)||0)/Math.max(1,Number(progress?.feedbackGoal)||1)));}
@@ -92,7 +92,7 @@
     if(episode?.lifecycle==='ongoing'){
       const matching=a.action?.kind==='read'&&a.action.targetObject===episode.target.id&&a.action.started===episode.boundActionStartedTick;
       if(matching)return;
-      const completed=newEvents.find(event=>event.data?.action==='read'&&event.data?.actor===a.id&&event.data?.target===episode.target.id&&Number(event.data?.feedbackUnits)>=6);
+      const completed=newEvents.find(event=>event.data?.action==='read'&&event.data?.actor===a.id&&event.data?.target===episode.target.id&&Number(event.data?.feedbackUnits)>0);
       if(completed){transitionTerminal(st,a,episode,'completed',{causeIds:[completed.id]});return;}
       const aborted=newEvents.find(event=>event.data?.action==='abort'&&event.data?.actor===a.id);
       if(aborted){const status=readTargetStatus(st,a,episode);transitionTerminal(st,a,episode,status.permanent?'invalidated':'abandoned',{reason:status.reason||'read-action-aborted',causeIds:[aborted.id]});return;}

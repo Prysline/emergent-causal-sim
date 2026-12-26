@@ -219,6 +219,8 @@ for (const name of ['A', 'B']) {
   const opportunities = {};
   for (const id of ['zhen', 'zhou']) {
     const agent = st.agents[id];
+    // This gate checks geometry; a hungry or thirsty resident would not start reading.
+    Object.assign(agent.needs, { hunger: 0, thirst: 0 });
     const read = E.bestReadableObjectOpportunity(st, agent);
     const fill = SP.bestInteractionPositionResult(st, agent, { kind: 'source', id: 'tap' }, 'fill');
     const meal = SP.bestInteractionPositionResult(st, agent, { kind: 'object', id: 'readyMealF0' }, 'eatFrom');

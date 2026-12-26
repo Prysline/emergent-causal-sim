@@ -1,5 +1,9 @@
 # Versioning Contract — Current
 
+## 11.101.0 — Book Reading
+
+Residents now fetch a book, sit down with it, read for 30 simulated minutes and leave it near the seat; the default home gives the book a place in the bookcase, so an idle book is put back by the existing Tidying rules. A stored book can be read by a resident who knows that it belongs there. How much a resident likes to read is the new unit trait `readingInterest` (default 0.5; zhou 0.5, zhen 0.25). That wish, and the evening Routine bonus, drop to zero while reading and recover over 8 hours. Nobody starts reading from Hunger 50 or Thirst 30, whatever the source, and reading stops early at Hunger 60 or Thirst 45. Reading Activity advances to v2; World Authoring stays v35. See `docs/reading-activity.md`.
+
 ## 11.100.0 — Sleep Schedule
 
 Humans now sleep about eight hours, mostly in one block from around 23:00. Sleep need recovers at 0.30 per reference tick (was 0.24), sleep starts from a propensity of 85 (was 55), and the Human circadian profile is shifted 160 minutes later; a resident's own `circadianPhaseOffsetMinutes` trait still adds to that. Cats are unchanged. A resident who comes home with Ingredients while someone else uses the storage place no longer puts the basket down at the door: they carry it there and wait up to 20 simulated minutes for the reservation, then put it down nearby. Too much fatigue, sleep need or thirst still ends the walk or the wait at once. Physical Replenishment advances to v9; other generations are unchanged. See `docs/daily-life-balance.md` and `docs/food-r4b3-autonomous-unloading.md`.
@@ -73,7 +77,7 @@ R4-A1 supplement: explicit two-hand `transferContainedObjects.placeSource` now r
 Workspace Clearing v1: R4-A2 inspects a compatible Ingredient at storage, checks actual space at designated support contact before extraction, and moves observed portable blockers one at a time using existing hold and B2 intentional placement with an excluded work cell. Prefer same support's other legal cells, then nearby support, then canonical Floor. Stop as soon as a legal cell exists; bounded Action-local attempts, no remote capacity oracle, no persistent occupancy or route cache, no rollback. Reinspect pinned Ingredient at extraction; late occupation still waits/aborts at contact. Material conversion, B1 legality, normal cleanup, World Authoring and hooks unchanged. Nearby Placement v6 and Cooking Preparation v1 mark the changed interfaces.
 
 
-目前 overall runtime marker：`11.100.0-sleep-schedule`。
+目前 overall runtime marker：`11.101.0-book-reading`。
 
 ## 11.83.0 Intentional Nearby Placement (B2)
 
