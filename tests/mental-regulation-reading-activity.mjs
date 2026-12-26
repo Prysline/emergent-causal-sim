@@ -7,7 +7,7 @@ loadProductionBefore('src/ui/core.js');
 const E=globalThis.SimEngine,M=globalThis.SimMentalRegulation,SP=globalThis.SimSpatial,A=globalThis.SimWorldAuthoring,V=globalThis.SimValidator;
 assert.equal(A.DEFAULT_WORLD_AUTHORING.authoringSchema,A.VERSION,'Reading activity consumes the current canonical World Authoring schema without owning its generation literal');
 assert.equal(M.VERSION,'mental-regulation-v4');
-assert.equal(E.READ_ACTIVITY_VERSION,'read-activity-v1');
+assert.equal(E.READ_ACTIVITY_VERSION,'read-activity-v2-seated');
 assert.equal(SP.ORDINARY_OBJECT_INTERACTION_VERSION,'ordinary-object-interaction-v2');
 assert.ok(E.listDecisionOptionProviders().some(x=>x.id==='mentalRegulation.read'));
 
@@ -38,8 +38,8 @@ assert.equal(readOption?.targetObject,'bookA');
 assert.ok(readOption?.decisionContributors.some(x=>x.kind==='spatial'&&x.key==='readAccessTraversalCost'));
 
 // Arm the canonical read Action at a valid interaction position so the next core tick is genuine reading execution.
-a.action=null;a.activeIntent=null;a.position={...SP.bestInteractionPositionResult(st,a,{kind:'object',id:'bookA'},'read').position};
-const armed=E.buildAction(a,{id:'read',targetObject:'bookA'});assert.equal(armed?.kind,'read');assert.equal(armed.phase,'reading');a.action=armed;E.ensureIntentForAction(st,a);assert.equal(a.activeIntent?.kind,'read');
+a.action=null;a.activeIntent=null;a.position={...SP.bestInteractionPositionResult(st,a,{kind:'object',id:'bookA'},'pickup').position};delete st.objects.bookA.supportId;a.held='bookA';
+const armed=E.buildAction(a,{id:'read',targetObject:'bookA'});assert.equal(armed?.kind,'read');assert.equal(armed.phase,'toBook');armed.phase='reading';a.action=armed;E.ensureIntentForAction(st,a);assert.equal(a.activeIntent?.kind,'read');
 const before={stimulation:a.needs.stimulation,relaxation:a.needs.relaxation};
 E.tick();st=E.getState();a=st.agents.zhen;
 assert.equal(a.action?.kind,'read');assert.equal(a.action.feedbackUnits,1,'one valid reading execution tick must realize exactly one feedback unit');
@@ -50,7 +50,7 @@ const realized={stimulation:a.needs.stimulation,relaxation:a.needs.relaxation};
 a.action=null;a.activeIntent=null;
 assert.deepEqual({stimulation:a.needs.stimulation,relaxation:a.needs.relaxation},realized,'interrupting reading must not roll back realized effects');
 
-a.action={kind:'read',phase:'move',started:st.tick,wait:0,targetObject:'bookA',feedbackUnits:0,feedbackGoal:6};E.ensureIntentForAction(st,a);
+a.action={kind:'read',phase:'toBook',started:st.tick,wait:0,targetObject:'bookA',feedbackUnits:0,feedbackGoal:6};E.ensureIntentForAction(st,a);
 const beforeMove={stimulation:a.needs.stimulation,relaxation:a.needs.relaxation};
 E.tick();st=E.getState();a=st.agents.zhen;
 assert.ok(Math.abs(a.needs.stimulation-(beforeMove.stimulation+M.AWAKE_STIMULATION_BASELINE_GAIN))<1e-9,'moving toward a reading target must not grant Stimulation relief before realized reading feedback; only awake baseline may apply');

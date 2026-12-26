@@ -1,6 +1,7 @@
 // R4-A2: live production Cooking provider, Engine ticks and one canonical Object lifecycle.
 import assert from 'node:assert/strict';
 import {loadProductionBefore} from './helpers/production-loader.mjs';
+import {removeFurniture} from './helpers/remove-furniture.mjs';
 
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
@@ -15,7 +16,7 @@ function fixture({empty=false,singleStorage=false}={}){
   const item=authored.entities.objects[ID];assert.ok(item);
   delete item.position;delete item.supportId;item.containedBy=PANTRY;
   if(empty)delete authored.entities.objects[ID];
-  if(singleStorage)delete authored.furniture.bookshelfA;
+  if(singleStorage)removeFurniture(authored,'bookshelfA');
   const report=A.validateAuthoring(authored);
   assert.equal(report.ok,true,JSON.stringify(report.errors));
   return authored;

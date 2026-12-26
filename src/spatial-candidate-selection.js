@@ -109,6 +109,19 @@
     return commitSupportPlacement(st,a,bestNearbySupportPlacement(st,a,{supportId,excludedNodeKeys}));
   }
 
+  // From a seat, use only a support cell the seated actor can touch (for example the table in front of a chair).
+  function releaseHeldObjectBesideSeat(st,aOrId){
+    const a=agentFor(st,aOrId),object=a?.held&&st.objects?.[a.held],here=a&&SP.nodeForAgent(st,a);
+    if(!object||!here||!a.posture?.slotId)return null;
+    const options=[];
+    for(const furniture of Object.values(st.furniture||{})){
+      if(furniture?.supportsObjects!==true)continue;
+      for(const node of supportPlacementCells(st,object,furniture.id))if(SP.currentSlotSurfaceContactNode(st,node,a))
+        options.push({supportId:furniture.id,surfaceId:node.surfaceId,node,nodeKey:SP.nodeKey(st,node),locality:Math.abs(here.x-node.x)+Math.abs(here.y-node.y)});
+    }
+    options.sort((x,y)=>x.locality-y.locality||x.supportId.localeCompare(y.supportId)||x.nodeKey.localeCompare(y.nodeKey));
+    return commitSupportPlacement(st,a,options[0]);
+  }
   function releaseHeldObjectNearby(st,aOrId){
     const a=agentFor(st,aOrId),objectId=a?.held,object=objectId&&st.objects?.[objectId];
     if(!a||!objectId||!object)return null;
@@ -142,6 +155,7 @@
     bestNearbySupportPlacement,
     intentionalSupportApproachResults,
     releaseHeldObjectNearby,
+    releaseHeldObjectBesideSeat,
     releaseHeldObjectOnSupport,
     releaseHeldObjectOnFloor
   });

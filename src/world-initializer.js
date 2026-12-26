@@ -557,7 +557,7 @@
         contacts:clone(contacts),
         causes:{intoxication:null,contacts:clone(contacts)},
         traits:clone(entry.traits||{}),
-        metrics:{exertionToday:0,lastExertion:null,lastPetAnimalTick:null},
+        metrics:{exertionToday:0,lastExertion:null,lastPetAnimalTick:null,lastReadTick:null,lastBookPutAwayTick:null},
         held:null,
         posture:clone(resolved.posture),
         action:null,

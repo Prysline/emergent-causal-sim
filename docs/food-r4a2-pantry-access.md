@@ -29,7 +29,7 @@ The pure `inspectContainedObjects` query remains unchanged; actual pantry Action
 
 ## 3B — known fixed storage
 
-A fixed storage candidate may use the actor's full historical inspection or known fixed storage assignment instead of current contact/visual availability. Content freshness, cookware/prep observations, reservation, route, builder and actual contact remain separate. See `food-r4b-autonomous-supply.md` for the current shared fixed-target consumer contract.
+A fixed storage candidate may use the actor's full historical inspection or known fixed storage assignment for ingredients (not one that names a single Object, such as the book in the bookcase) instead of current contact/visual availability. Content freshness, cookware/prep observations, reservation, route, builder and actual contact remain separate. See `food-r4b-autonomous-supply.md` for the current shared fixed-target consumer contract.
 
 ## Known Fixed Preparation Support Evidence
 

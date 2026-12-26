@@ -1,6 +1,7 @@
 // Supply quantity: one normal autonomous trip restocks towards six whole Ingredients.
 import assert from 'node:assert/strict';
 import {loadProductionBefore} from './helpers/production-loader.mjs';
+import {removeFurniture} from './helpers/remove-furniture.mjs';
 globalThis.window=globalThis;
 loadProductionBefore('src/ui/core.js');
 const A=SimWorldAuthoring,W=SimWorld,E=SimEngine,SP=SimSpatial,K=SimContainerKnowledge,I=SimIngredient,V=SimValidator,P=SimPerception;
@@ -20,7 +21,7 @@ function until(predicate,label,limit=200){
 function reset({units=10,fits=null}={}){
   doc=A.cloneAuthoring(A.DEFAULT_WORLD_AUTHORING);
   for(const id of ['readyMealF0','ingredientA1','potA'])delete doc.entities.objects[id];
-  delete doc.furniture.bookshelfA;
+  removeFurniture(doc,'bookshelfA');
   doc.offMapIngredientSources[SOURCE].availableUnits=units;
   if(fits!=null)for(const id of BASKETS)doc.entities.objects[id].objectStorage.capacityCubicMeters=UNIT*(fits+.5);
   assert.deepEqual(A.validateAuthoring(doc).errors,[]);

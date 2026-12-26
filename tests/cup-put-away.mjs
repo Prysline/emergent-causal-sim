@@ -25,8 +25,8 @@ loadScriptsInThisContext(['src/editor-authoring-mutations.js','src/editor-contai
 for(const [remove,args] of [['deleteContainer',{containerId:'cupA'}],['deleteOrdinaryObject',{objectId:'cupA'}]]){
   const result=SimEditorAuthoringMutations[remove](doc,args);
   assert.equal(result.ok,true,JSON.stringify(result.issues));
-  assert.deepEqual(result.candidate.objectStorageAssignments.map(x=>x.id),['storage:cupB','storage:ingredients']);
-  for(const id of ['zhen','zhou'])assert.deepEqual(result.candidate.residents[id].initial.knownObjectStorageAssignmentIds,['storage:cupB','storage:ingredients']);
+  assert.deepEqual(result.candidate.objectStorageAssignments.map(x=>x.id),['storage:bookA','storage:cupB','storage:ingredients']);
+  for(const id of ['zhen','zhou'])assert.deepEqual(result.candidate.residents[id].initial.knownObjectStorageAssignmentIds,['storage:bookA','storage:cupB','storage:ingredients']);
 }
 
 function scene(contents={}){

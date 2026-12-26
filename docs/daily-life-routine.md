@@ -24,7 +24,7 @@ There is no learned strength, decay, success/failure status, personality modifie
 
 ## Decision boundary
 
-`dailyLifeRoutine.read` is a normal Decision Option Provider. It may propose a feasible `read` candidate only while the Agent's own anchor is contextually active. Its score is fixed to a bounded v1 range and carries traceable Routine / temporal-context / spatial-cost contributors.
+`dailyLifeRoutine.read` is a normal Decision Option Provider. It may propose a feasible `read` candidate only while the Agent's own anchor is contextually active. Its score is fixed to a bounded v1 range, multiplied by the shared reading appeal (0 right after reading, back to 1 after 8 hours; see `reading-activity.md`), and carries traceable Routine / temporal-context / spatial-cost contributors.
 
 The provider does **not** create Active Intent, Action, World Event, or mutate Routine state. Existing Deliberation remains the sole chooser. Stronger physiological Need, social reason, emergency handling, or another higher-ranked legal candidate may beat Routine. Choosing something else does not create a Routine failure.
 

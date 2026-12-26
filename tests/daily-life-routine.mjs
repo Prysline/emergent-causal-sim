@@ -59,14 +59,19 @@ assert.ok(evidence?.contributors?.some(x=>x.kind==='routine'),'adopted Decision 
 assert.deepEqual(a.routine.anchors.find(item=>item.id===firstAnchor.id),firstAnchor,'choosing the Routine Activity must not rewrite the anchor');
 
 E.reset(17002);st=E.getState();a=st.agents.zhen;neutralize(st,a);timing=anchorMinute(a);st.minute=timing.minute;
-a.needs.hunger=95;
+a.needs.fatigue=95;
 E.tick();st=E.getState();a=st.agents.zhen;
 const hungerRoutineOption=st.thoughts.zhen.options.find(option=>option.decisionProviderId==='dailyLifeRoutine.read');
 assert.ok(hungerRoutineOption,'strong Need case must still contain the feasible Routine candidate for real competition');
-assert.equal(st.thoughts.zhen.pick.id,'eat','strong physiological Need must be able to beat Routine');
+assert.equal(st.thoughts.zhen.pick.id,'rest','strong physiological Need must be able to beat Routine');
 assert.notEqual(st.thoughts.zhen.pick.decisionProviderId,'dailyLifeRoutine.read');
 assert.equal(Object.prototype.hasOwnProperty.call(a.routine.anchors[0],'status'),false,'deviating from Routine is not a failure state');
 assert.equal(st.events.some(event=>event.data?.action==='routineFailure'),false,'deviating from Routine must not fabricate a failure event');
+
+E.reset(17002);st=E.getState();a=st.agents.zhen;neutralize(st,a);timing=anchorMinute(a);st.minute=timing.minute;a.needs.hunger=95;
+E.tick();st=E.getState();
+assert.equal(st.thoughts.zhen.options.some(option=>option.decisionProviderId==='dailyLifeRoutine.read'),false,'a hungry resident does not start reading, Routine or not');
+assert.equal(st.thoughts.zhen.pick.id,'eat');
 
 E.reset(17003);st=E.getState();a=st.agents.zhen;neutralize(st,a);timing=anchorMinute(a);st.minute=timing.minute;
 delete st.objects.bookA;

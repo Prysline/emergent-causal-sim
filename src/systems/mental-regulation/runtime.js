@@ -8,10 +8,16 @@
   const samePosition=(a,b)=>!!a&&!!b&&(typeof SP.same==='function'?SP.same(a,b):(a.x===b.x&&a.y===b.y&&(a.z??0)===(b.z??0)));
 
   E.registerDecisionOptionProvider('mentalRegulation.wander',(st,a)=>M.decisionOptionFor(a,'wander'),450);
+  // Liking to read is a reason of its own; Stimulation and Relaxation pressure add to it.
+  const READ_BASE_SCORE=8,READ_INTEREST_SCORE=28;
   E.registerDecisionOptionProvider('mentalRegulation.read',(st,a)=>{
-    const option=M.decisionOptionFor(a,'read');if(!option)return null;
+    if(!M.isEligibleAgent(a))return null;
     const opportunity=E.bestReadableObjectOpportunity(st,a);if(!opportunity)return null;
-    return {...option,targetObject:opportunity.targetObject,score:Math.max(0,option.score-opportunity.accessPenalty),decisionContributors:[...(option.decisionContributors||[]),{kind:'spatial',key:'readAccessTraversalCost',role:'cost',value:opportunity.traversalCost}]};
+    const interest=window.SimCharacterTraits.value(a,'readingInterest'),appeal=E.readAppeal(st,a),evidence=M.boundedEvidence(a);
+    const wish=(READ_BASE_SCORE+READ_INTEREST_SCORE*interest)*appeal+48*evidence.stimulation+24*evidence.relaxation;
+    return {id:'read',targetObject:opportunity.targetObject,score:Math.max(0,wish-opportunity.accessPenalty),why:['喜歡閱讀的程度，以及多久沒有讀','缺乏有意義投入或需要放鬆時更想讀'],decisionContributors:[
+      {kind:'trait',key:'readingInterest',value:interest,role:'motivation',appeal},
+      ...(M.decisionOptionFor(a,'read')?.decisionContributors||[]),{kind:'spatial',key:'readAccessTraversalCost',role:'cost',value:opportunity.traversalCost}]};
   },455);
 
   E.registerRuntimeHook('beforeTick','mentalRegulation.capture-execution',(ctx)=>{

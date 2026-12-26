@@ -3,7 +3,7 @@
   // Canonical authored traits stay sparse. Defaults are only applied at read time.
   const DEFINITIONS=Object.freeze({
     alcoholLike:{type:'unit',defaultValue:0},social:{type:'unit',defaultValue:0},careful:{type:'unit',defaultValue:.55},
-    animalAffinity:{type:'unit',defaultValue:0},curious:{type:'unit',defaultValue:0},tidiness:{type:'unit',defaultValue:.5},
+    animalAffinity:{type:'unit',defaultValue:0},curious:{type:'unit',defaultValue:0},tidiness:{type:'unit',defaultValue:.5},readingInterest:{type:'unit',defaultValue:.5},
     exertionSensitivity:{type:'multiplier',defaultValue:1},recoveryRate:{type:'multiplier',defaultValue:1},
     sleepRecoveryRate:{type:'multiplier',defaultValue:1},circadianPattern:{type:'circadian',defaultValue:null},
     circadianPhaseOffsetMinutes:{type:'finite',defaultValue:0}
